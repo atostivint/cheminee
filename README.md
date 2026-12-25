@@ -36,8 +36,21 @@ python -m http.server 8765
 
 Mêmes commandes, en cliquable dans le bandeau : `[f]` remettre des logs dans le feu, `[m]` musique, `[p]` pause, `[gh]` ouvrir le dépôt GitHub, plein écran. Un clic dans le feu déclenche aussi une flambée.
 
+## Exécutables (Windows, Linux, macOS, BSD)
+
+Pour lancer Burning Logs sans navigateur ouvert à la main, des exécutables autonomes sont publiés dans les releases GitHub :
+
+**https://github.com/atostivint/cheminee/releases**
+
+- Windows : `burning-logs-windows-amd64.exe`
+- Linux : `burning-logs-linux-amd64` / `burning-logs-linux-arm64`
+- macOS : `burning-logs-macos-amd64` / `burning-logs-macos-arm64`
+- BSD : `burning-logs-freebsd-amd64`, `burning-logs-openbsd-amd64`, `burning-logs-netbsd-amd64`
+
+Double-clique (ou lance le fichier) : il ouvre la page dans ton navigateur par défaut. Laisse la fenêtre ouverte, Ctrl+C pour quitter. Options : `--no-open`, `--port N`.
+
 ## Le dépôt
 
 **https://github.com/atostivint/cheminee**
 
-La vidéo `cheminee.mp4` montre le terminal en vrai. Le dossier `web/` contient la version site, elle aussi entièrement écrite en Blood.
+La vidéo `cheminee.mp4` montre le terminal en vrai. Le dossier `web/` contient la version site, elle aussi entièrement écrite en Blood. Le dossier `launcher/` contient le petit lanceur qui embarque cette page dans les exécutables.

@@ -66,6 +66,12 @@ Copy-Item -Force cheminee.wasm ..\cheminee.wasm
 - Open Graph / Twitter : `web/og.png` (1200×630) + balises `og:image`, `og:title` etc. dans `web/index.html` ; URL absolues vers `https://cheminee.tostivint.bzh`.
 - Vérification conseillée après modification du wasm : test Node sur les exports (`p_state`, `p_burst_ms`, `p_take_git`, `p_hover`) + Edge headless via CDP (clavier f/m/p, clic sur les boutons du bandeau, `window.open` pour `[gh]`).
 
+## Exécutables autonomes (Windows, Linux, macOS, BSD)
+
+- `launcher/main.go` (Go, module `launcher/`, CGO désactivé) : petit serveur HTTP local (127.0.0.1, port libre automatique) qui embarque `site/index.html` + `site/cheminee.wasm` via `//go:embed` et ouvre le navigateur par défaut (`rundll32 url.dll,FileProtocolHandler` sur Windows, `open` sur macOS/FreeBSD, `xdg-open` sur Linux/OpenBSD/NetBSD). Options : `--port N`, `--no-open`. La page reste 100 % Blood wasm ; le lanceur ne fait que servir les deux fichiers embarqués.
+- Compilation : `powershell -NoProfile -ExecutionPolicy Bypass -File tools/build_executables.ps1` → `dist/` : `burning-logs-windows-amd64.exe`, `burning-logs-linux-amd64`, `burning-logs-linux-arm64`, `burning-logs-macos-amd64`, `burning-logs-macos-arm64`, `burning-logs-freebsd-amd64`, `burning-logs-openbsd-amd64`, `burning-logs-netbsd-amd64` (~7-8 Mo chacun, `-trimpath -ldflags "-s -w"`). `launcher/site/` et `dist/` sont ignorés par git ; les binaires se publient en GitHub Release (`gh release create ... dist/*`).
+- Pourquoi Go pour le lanceur : Blood ne cross-compile pas depuis Windows vers BSD/macOS/Linux sans sysroots (testé : FreeBSD n'est pas une cible Blood, macOS/Linux échouent au link faute de crt/libc). Le cœur applicatif (logs, feu, bandeau, MIDI, craquements) reste le wasm Blood.
+
 ## Crédits musique
 
 Voir `music/SOURCES.md` et `web/music/SOURCES.md` (MIDI de Noël domaine public / libres, synthétisés par Blood ; aucun fichier audio téléchargé).

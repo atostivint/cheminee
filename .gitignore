@@ -7,3 +7,5 @@
 *.o
 *.obj
 /cheminee
+launcher/site/
+dist/
