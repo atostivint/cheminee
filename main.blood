@@ -649,12 +649,12 @@ fn sys_ts(base_sec: u64, elapsed: f64) -> str {
 // 0 = ligne simple ; 1 = bloc (stack trace Java, panic Go, traceback Python… livrés d'un coup) ;
 // 2 = flux kernel (page fault, OOM, kernel panic… déroulés ligne par ligne, très vite).
 fn event_mode_for(kind: u64) -> u8 {
-    if kind == 9u64 || kind == 10u64 || kind == 11u64 || kind == 21u64 || kind == 25u64 || kind == 33u64 {
+    if kind == 9u64 || kind == 10u64 || kind == 11u64 || kind == 21u64 || kind == 25u64 || kind == 33u64 || kind == 34u64 || kind == 39u64 || kind == 41u64 {
         return 2u8
     }
     if kind == 3u64 || kind == 4u64 || kind == 5u64 || kind == 6u64 || kind == 7u64 || kind == 8u64
         || kind == 12u64 || kind == 13u64 || kind == 17u64 || kind == 18u64 || kind == 19u64
-        || kind == 27u64 || kind == 28u64 || kind == 30u64 || kind == 31u64 {
+        || kind == 27u64 || kind == 28u64 || kind == 30u64 || kind == 31u64 || kind == 35u64 || kind == 36u64 || kind == 37u64 || kind == 38u64 || kind == 40u64 || kind == 42u64 {
         return 1u8
     }
     0u8
@@ -664,7 +664,7 @@ fn event_mode_for(kind: u64) -> u8 {
 fn Sim.gen_event(mut s: Sim, elapsed: f64) -> PendingLine {
     let iso = iso_ts(s.base_sec, elapsed, s.rng.below(1000u64))
     let sys = sys_ts(s.base_sec, elapsed)
-    let kind = s.rng.below(34u64)
+    let kind = s.rng.below(43u64)
     s.event_mode = event_mode_for(kind)
     match kind {
         0u64 | 1u64 | 2u64 => {
@@ -891,6 +891,97 @@ fn Sim.gen_event(mut s: Sim, elapsed: f64) -> PendingLine {
         32u64 => {
             let pid = 2800u64 + s.rng.below(14000u64)
             pl("$iso FATAL postgres[$pid]: FATAL:  terminating connection due to unexpected EOF on client connection with an open transaction", 1u8)
+        }
+        34u64 => {
+            // Corruption RAM : erreur ECC / Machine Check (flux kernel)
+            let first = "$sys kernel: mce: [Hardware Error]: Machine check events logged"
+            s.queue_line("$sys kernel: mce: [Hardware Error]: CPU 4: Machine Check Exception: 5 Bank 6: be00000000800400", 1u8)
+            s.queue_line("$sys kernel: mce: [Hardware Error]: RIP !INEXACT! 10:<ffffffff81a4c3e2> {intel_idle+0x52/0x90}", 6u8)
+            s.queue_line("$sys kernel: mce: [Hardware Error]: TSC 2a4f7b1c2ad ADDR 7f3e2a1c40 MISC 8000000000000086", 6u8)
+            s.queue_line("$sys kernel: mce: [Hardware Error]: PROCESSOR 0:906ea TIME 1766690000 SOCKET 0 APIC 1 microcode ea", 6u8)
+            s.queue_line("$sys kernel: EDAC MC0: 1 UE memory read error on CPU_SrcID#0_Channel#1_DIMM#0 (channel:1 slot:0 page:0x1a3f offset:0x8c0 grain:32 syndrome:0x0 - OVERFLOW area:DRAM err_code:0001:0090)", 1u8)
+            pl(first, 1u8)
+        }
+        35u64 => {
+            let ck = 4000000000u64 + s.rng.below(900000000u64)
+            let exp = rand_hex(mut s.rng, 10u64)
+            let first = "$iso ERROR zfs-scrub[2214]: ZFS has detected a checksum error:"
+            s.queue_line("  pool: tank", 6u8)
+            s.queue_line("  vdev: mirror-0", 6u8)
+            s.queue_line("  file: /srv/backup/orders-2026-12.tar.zst", 6u8)
+            s.queue_line("  checksum: $ck (expected $exp)", 6u8)
+            s.queue_line("  action: The file is corrupted and must be restored from backup.", 2u8)
+            pl(first, 0u8)
+        }
+        36u64 => {
+            let first = "$sys kernel: EXT4-fs error (device nvme0n1p2): ext4_lookup:1789: inode #131074: comm rsync: deleted inode referenced: 131588"
+            s.queue_line("$sys kernel: EXT4-fs error (device nvme0n1p2): ext4_ext_find_extent:1001: inode #131074: comm rsync: bad header in eh_depth 2", 6u8)
+            s.queue_line("$sys kernel: EXT4-fs (nvme0n1p2): Remounting filesystem read-only", 1u8)
+            s.queue_line("$sys kernel: EXT4-fs error (device nvme0n1p2): ext4_journal_check_start:83: Detected aborted journal", 6u8)
+            s.queue_line("$sys systemd[1]: var-lib-docker.mount: Failed with result 'exit-code'.", 2u8)
+            pl(first, 1u8)
+        }
+        37u64 => {
+            let pid = 2600u64 + s.rng.below(9000u64)
+            let blk = 48000u64 + s.rng.below(4000u64)
+            let off = 394000000u64 + s.rng.below(999999u64)
+            let first = "$iso FATAL postgres[$pid]: PANIC: invalid page in block $blk of relation base/16384/24576"
+            s.queue_line("$iso LOG postgres[$pid]: LOG:  startup process (PID $pid) was terminated by signal 6: Aborted", 6u8)
+            s.queue_line("$iso LOG postgres[$pid]: LOG:  terminating any other active server processes", 6u8)
+            s.queue_line("$iso FATAL postgres[$pid]: FATAL:  the database system is in recovery mode", 1u8)
+            s.queue_line("$iso ERROR postgres[$pid]: ERROR:  could not read block $blk in file 'base/16384/24576': read only 0 of 8192 bytes", 6u8)
+            s.queue_line("$iso DETAIL postgres[$pid]: DETAIL:  corrupted page at offset $off in tablespace pg_default", 2u8)
+            pl(first, 1u8)
+        }
+        38u64 => {
+            let h = rand_hex(mut s.rng, 40u64)
+            let pk = rand_hex(mut s.rng, 32u64)
+            let short = rand_hex(mut s.rng, 8u64)
+            let first = "$iso ERROR ci-runner-03 git[18442]: error: loose object $h is corrupt"
+            s.queue_line("$iso ERROR ci-runner-03 git[18442]: fatal: loose object $h (stored in .git/objects/) is corrupt", 6u8)
+            s.queue_line("$iso ERROR ci-runner-03 git[18442]: error: object file .git/objects/pack/pack-$pk.idx is empty", 6u8)
+            s.queue_line("$iso ERROR ci-runner-03 git[18442]: fatal: packed object $short (stored in .git/objects/pack/pack-$pk.pack) is corrupt", 6u8)
+            s.queue_line("$iso ERROR ci-runner-03 git[18442]: fatal: index file corrupt", 1u8)
+            pl(first, 0u8)
+        }
+        39u64 => {
+            let sec = 190000000u64 + s.rng.below(9000000u64)
+            let blk = sec / 8u64
+            let sec2 = sec + 8u64
+            let first = "$sys kernel: blk_update_request: I/O error, dev nvme0n1, sector $sec op 0x0:(READ) flags 0x0 phys_seg 1 prio class 0"
+            s.queue_line("$sys kernel: Buffer I/O error on dev nvme0n1p3, logical block $blk, async page read", 6u8)
+            s.queue_line("$sys kernel: nvme nvme0: I/O 417 QID 4 timeout, completion polled", 6u8)
+            s.queue_line("$sys kernel: nvme nvme0: controller is down; will reset: CSTS=0xffffffff, PCI_STATUS=0xffff", 2u8)
+            s.queue_line("$sys kernel: blk_update_request: I/O error, dev nvme0n1, sector $sec2 op 0x0:(READ) flags 0x0 phys_seg 1 prio class 0", 1u8)
+            s.queue_line("$sys kernel: XFS (nvme0n1p3): Metadata I/O Error (0x1) detected at xfs_trans_read_buf_map+0x1e0/0x4c0 [xfs] (fs/xfs/libxfs/xfs_trans_buf.c:319).  Shutting down filesystem.", 6u8)
+            s.queue_line("$sys kernel: XFS (nvme0n1p3): Please unmount the filesystem and rectify the problem(s)", 6u8)
+            pl(first, 1u8)
+        }
+        40u64 => {
+            let first = "$iso ERROR inventory-api-6f7c8d9b5-n3p8v [storage] sqlite3.DatabaseError: database disk image is malformed"
+            s.queue_line("    at Statement.all (/srv/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:24)", 6u8)
+            s.queue_line("    at InventoryRepository.list (/srv/app/dist/storage/inventory.js:142:21)", 6u8)
+            s.queue_line("    at process.processTicksAndRejections (node:internal/process/task_queues:105:5)", 6u8)
+            s.queue_line("$iso ERROR inventory-api-6f7c8d9b5-n3p8v [storage] SQLITE_CORRUPT: database disk image is malformed (code 11) while running PRAGMA integrity_check", 6u8)
+            s.queue_line("$iso FATAL inventory-api-6f7c8d9b5-n3p8v [server] uncaught exception, shutting down after 3 failed restarts", 1u8)
+            pl(first, 1u8)
+        }
+        41u64 => {
+            let first = "$sys kernel: mce: [Hardware Error]: Uncorrectable error in data"
+            s.queue_line("$sys kernel: mce: [Hardware Error]: CPU 7: Machine Check Exception: 5 Bank 5: be00000000000100", 1u8)
+            s.queue_line("$sys kernel: mce: [Hardware Error]: RIP 0010:<ffffffff8105a1c2> {native_safe_halt+0x12/0x20}", 6u8)
+            s.queue_line("$sys kernel: Kernel panic - not syncing: Machine Check Exception", 1u8)
+            s.queue_line("$sys kernel: CPU: 7 PID: 0 Comm: swapper/7 Tainted: G   M      O       6.8.0-51-generic #52-Ubuntu", 6u8)
+            s.queue_line("$sys kernel: Kernel Offset: 0x2e000000 from 0xffffffff81000000 (relocation range: 0xffffffff80000000-0xffffffffbfffffff)", 6u8)
+            pl(first, 1u8)
+        }
+        42u64 => {
+            let first = "$sys kernel: BTRFS error (device dm-0): csum failed root 256 ino 14707 off 1048576 csum 0x6f1a2b3c expected csum 0x00000000"
+            s.queue_line("$sys kernel: BTRFS error (device dm-0): bdev /dev/mapper/vg0-data errs: wr 0, rd 1, flush 0, corrupt 129, gen 0", 1u8)
+            s.queue_line("$sys kernel: BTRFS error (device dm-0): parent transid verify failed on 2318745600 wanted 482913 found 482917", 6u8)
+            s.queue_line("$sys kernel: BTRFS: error (device dm-0) in btrfs_commit_transaction:2459: errno=-5 IO failure (Error while writing out transaction)", 6u8)
+            s.queue_line("$sys kernel: BTRFS info (device dm-0): forced readonly", 2u8)
+            pl(first, 1u8)
         }
         _ => {
             let server = rand_ip(mut s.rng)
