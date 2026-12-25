@@ -92,12 +92,15 @@ struct Page {
     frame_idx: u64,
     music_on: bool,
     fs_requested: bool,
+    git_requested: bool,
     hit_f0: u64,
     hit_f1: u64,
     hit_m0: u64,
     hit_m1: u64,
     hit_p0: u64,
     hit_p1: u64,
+    hit_gh0: u64,
+    hit_gh1: u64,
     hit_g0: u64,
     hit_g1: u64,
     playlist: Vec<PEvent>,
@@ -595,12 +598,15 @@ fn Page.new(seed: u64, year: u64, month: u64, day: u64, sod: u64) -> Page {
         frame_idx: 0u64,
         music_on: false,
         fs_requested: false,
+        git_requested: false,
         hit_f0: 0u64,
         hit_f1: 0u64,
         hit_m0: 0u64,
         hit_m1: 0u64,
         hit_p0: 0u64,
         hit_p1: 0u64,
+        hit_gh0: 0u64,
+        hit_gh1: 0u64,
         hit_g0: 0u64,
         hit_g1: 0u64,
         playlist: [],
@@ -632,21 +638,27 @@ fn Page.draw_footer_controls(mut s: Page, x0: u64, y: u64, mode: u8, bg: u32) ->
     let flabel = if mode == 0u8 { " remettre des logs dans le feu" } else { " + de logs" }
     x = s.put(x, y, flabel, if f_on { 0xFFF0D8u32 } else { dim }, bg, f_on)
     s.hit_f1 = x
-    x = s.put(x, y, "  ", bg, bg, false)
+    x = s.put(x, y, " ", bg, bg, false)
 
     s.hit_m0 = x
     x = s.put(x, y, "[m]", if m_on { hot } else { keycol }, bg, true)
     let mlabel = if s.music_on { " musique on" } else { " musique off" }
     x = s.put(x, y, mlabel, if m_on { 0xFFF0D8u32 } else { dim }, bg, m_on)
     s.hit_m1 = x
-    x = s.put(x, y, "  ", bg, bg, false)
+    x = s.put(x, y, " ", bg, bg, false)
 
     s.hit_p0 = x
     x = s.put(x, y, "[p]", if p_on { hot } else { keycol }, bg, true)
     let plabel = if s.paused { " reprendre" } else { " pause" }
     x = s.put(x, y, plabel, if p_on { 0xFFF0D8u32 } else { dim }, bg, p_on)
     s.hit_p1 = x
-    x = s.put(x, y, "  ", bg, bg, false)
+    x = s.put(x, y, " ", bg, bg, false)
+
+    // Bouton du dépôt GitHub : ouvre https://github.com/atostivint/cheminee dans un nouvel onglet.
+    s.hit_gh0 = x
+    x = s.put(x, y, "[gh]", keycol, bg, true)
+    s.hit_gh1 = x
+    x = s.put(x, y, " ", bg, bg, false)
 
     s.hit_g0 = x
     x = s.put(x, y, "[⛶]", keycol, bg, true)
@@ -669,8 +681,8 @@ fn Page.draw_footer(mut s: Page) {
 
     let mlabel = if s.music_on { " musique on" } else { " musique off" }
     let plabel = if s.paused { " reprendre" } else { " pause" }
-    let cw_full = 3u64 + text_cols(" remettre des logs dans le feu") + 2u64 + 3u64 + text_cols(mlabel) + 2u64 + 3u64 + text_cols(plabel) + 2u64 + 3u64
-    let cw_short = 3u64 + text_cols(" + de logs") + 2u64 + 3u64 + text_cols(mlabel) + 2u64 + 3u64 + text_cols(plabel) + 2u64 + 3u64
+    let cw_full = 3u64 + text_cols(" remettre des logs dans le feu") + 1u64 + 3u64 + text_cols(mlabel) + 1u64 + 3u64 + text_cols(plabel) + 1u64 + 4u64 + 1u64 + 3u64
+    let cw_short = 3u64 + text_cols(" + de logs") + 1u64 + 3u64 + text_cols(mlabel) + 1u64 + 3u64 + text_cols(plabel) + 1u64 + 4u64 + 1u64 + 3u64
 
     let greet = g_full
     let cmode = 0u8
@@ -1340,6 +1352,8 @@ pub fn c_click(h: u64, x: u32, y: u32) -> u32 {
             s.toggle_music()
         } else if px >= s.hit_p0 * 8u64 && px < s.hit_p1 * 8u64 {
             s.toggle_pause()
+        } else if px >= s.hit_gh0 * 8u64 && px < s.hit_gh1 * 8u64 {
+            s.git_requested = true
         } else if px >= s.hit_g0 * 8u64 && px < s.hit_g1 * 8u64 {
             s.fs_requested = true
         }
@@ -1356,6 +1370,38 @@ pub fn c_take_fs(h: u64) -> u32 {
     let .Some(s) = std.hot.try_box_take<Page>(h) else { return 0u32 }
     let r = if s.fs_requested { 1u32 } else { 0u32 }
     s.fs_requested = false
+    std.hot.box_put<Page>(h, move s)
+    r
+}
+
+@export("p_take_git")
+pub fn c_take_git(h: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Page>(h) else { return 0u32 }
+    let r = if s.git_requested { 1u32 } else { 0u32 }
+    s.git_requested = false
+    std.hot.box_put<Page>(h, move s)
+    r
+}
+
+@export("p_hover")
+pub fn c_hover(h: u64, x: u32, y: u32) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Page>(h) else { return 0u32 }
+    let px = x.to_u64()
+    let py = y.to_u64()
+    let r = 0u32
+    if py >= 548u64 {
+        if px >= s.hit_f0 * 8u64 && px < s.hit_f1 * 8u64 {
+            r = 1u32
+        } else if px >= s.hit_m0 * 8u64 && px < s.hit_m1 * 8u64 {
+            r = 2u32
+        } else if px >= s.hit_p0 * 8u64 && px < s.hit_p1 * 8u64 {
+            r = 3u32
+        } else if px >= s.hit_gh0 * 8u64 && px < s.hit_gh1 * 8u64 {
+            r = 4u32
+        } else if px >= s.hit_g0 * 8u64 && px < s.hit_g1 * 8u64 {
+            r = 5u32
+        }
+    }
     std.hot.box_put<Page>(h, move s)
     r
 }

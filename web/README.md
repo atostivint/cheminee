@@ -1,10 +1,10 @@
-# cheminee — le feu de logs, entièrement exécuté en Blood
+# Burning Logs — le feu de logs, entièrement exécuté en Blood
 
 > Un `tail -f` de logs d'erreur en anglais qui s'écrivent petit à petit, rougissent comme des braises et deviennent du charbon. Avec une horloge, un message de Noël, des commandes cliquables et six chants de Noël MIDI synthétisés.
 
 **Toute la page est exécutée en Blood** : le module `cheminee.wasm` (compilé depuis `blood/`) fait tourner le générateur de logs, la combustion, le rendu pixel par pixel, l'horloge, le bandeau, les clics, le clavier et la synthèse audio. Le JavaScript de `index.html` n'est qu'un fil de quelques dizaines de lignes : charger le wasm, recopier l'image et le son, transmettre les événements. Aucune autre bibliothèque, aucun framework, aucun build Node.
 
-Site **100 % statique**, prêt pour GitHub Pages sur **cheminee.tostivint.bzh**.
+Site **100 % statique**, prêt pour GitHub Pages sur **cheminee.tostivint.bzh**. Dépôt : **https://github.com/atostivint/cheminee**.
 
 ![Aperçu](preview.png)
 
@@ -23,6 +23,7 @@ python -m http.server 8765
 - **Flux de logs plein écran** (canvas 1024×576 logique, 128×36 cellules) : lignes simples écrites au caractère près, **blocs** Java/Python/Go/Node/Postgres livrés d'un coup, **flux kernel** (page fault, OOM, kernel panic) déroulés ligne par ligne très vite.
 - **Feu de bois** : naissance jaune/orange incandescent, double vacillement par caractère, braises persistantes, refroidissement vers le charbon presque noir en montant, fond chaud, corruption légère et barres instables.
 - **Bandeau** (dessiné par Blood en bas de l'écran) : horloge locale en direct, « Joyeux Noël et bon réveillon à vous », et commandes :
+  - \`[gh]\` ou clic sur le bouton **gh** : ouvre le dépôt GitHub (\`https://github.com/atostivint/cheminee\`) dans un nouvel onglet — uniquement sur la version web ;
   - `f` ou clic sur **remettre des logs dans le feu** : flambée = plus de logs (les pauses se raccourcissent, le flux reçoit une avalanche de lignes) ; un clic n'importe où dans le feu déclenche aussi une flambée ;
   - `m` ou clic sur **musique** : active/coupe la bande-son (le son ne démarre qu'après un clic ou un appui sur `m`, règle d'autoplay oblige) ; l'état `on` / `off` s'affiche dans le bandeau ;
   - `p` / Espace ou clic sur **pause** : fige le feu (le libellé devient `reprendre`) ;

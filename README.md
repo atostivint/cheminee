@@ -67,9 +67,9 @@ python tools\record_video.py   # nécessite pywinpty, Pillow, fonttools, ffmpeg
 
 Les MIDI sont lus **au démarrage, pas compilés** : déposer un `.mid` dans `music/` suffit pour l'ajouter à la playlist (tri alphabétique), sans reconstruire `cheminee.exe`.
 
-## Version web (dans ce même dépôt)
+## Version web : Burning Logs (dans ce même dépôt)
 
-La version web est dans le dossier **`web/`** de ce projet, donc dans le même dépôt git : **toute la page est exécutée en Blood** (compilée en WebAssembly depuis `web/blood/` → `web/cheminee.wasm`) — même flux de logs, même feu de bois, horloge, message de Noël, commandes cliquables (dont `[f] remettre des logs dans le feu`), et les six MIDI lus et synthétisés par Blood en temps réel. Le `web/index.html` ne contient qu'un canvas et un mince fil de chargement. Site 100 % statique, `web/CNAME` = `cheminee.tostivint.bzh`, prêt pour GitHub Pages (branche `main`, dossier `/web`). Voir [`web/README.md`](web/README.md) pour le DNS et le déploiement.
+La version web, titrée **Burning Logs**, est dans le dossier **`web/`** de ce projet, donc dans le même dépôt git : **toute la page est exécutée en Blood** (compilée en WebAssembly depuis `web/blood/` → `web/cheminee.wasm`) — même flux de logs, même feu de bois, horloge, message de Noël, commandes cliquables (dont `[f] remettre des logs dans le feu` et `[gh]` pour ouvrir le dépôt GitHub), et les six MIDI lus et synthétisés par Blood en temps réel. Le `web/index.html` ne contient qu'un canvas et un mince fil de chargement. Site 100 % statique, `web/CNAME` = `cheminee.tostivint.bzh`, prêt pour GitHub Pages (branche `main`, dossier `/web`). Voir [`web/README.md`](web/README.md) pour le DNS et le déploiement.
 
 ## Options
 

@@ -3,26 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>cheminee - le feu de logs</title>
+  <title>Burning Logs</title>
   <meta name="description" content="Un tail -f de logs d'erreur en anglais qui s'écrivent petit à petit, rougissent comme des braises et deviennent du charbon. Toute la page est exécutée en Blood (WebAssembly) : feu de bois, horloge, vœux, commandes cliquables et musique MIDI synthétisée.">
   <meta name="theme-color" content="#0b0706">
-  <meta property="og:title" content="cheminee - le feu de logs">
+  <meta property="og:title" content="Burning Logs">
   <meta property="og:description" content="Des logs d'erreur qui brûlent comme un feu de bois. Une page entièrement exécutée en Blood (WebAssembly), musique MIDI synthétisée, horloge, et [f] pour remettre des logs dans le feu.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://cheminee.tostivint.bzh/">
-  <meta property="og:site_name" content="cheminee">
+  <meta property="og:site_name" content="Burning Logs">
   <meta property="og:locale" content="fr_FR">
   <meta property="og:image" content="https://cheminee.tostivint.bzh/og.png">
   <meta property="og:image:secure_url" content="https://cheminee.tostivint.bzh/og.png">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Aperçu de cheminee : des logs d'erreur en anglais rougeoyants comme des braises, avec en bas le bandeau horloge, Joyeux Noël et bon réveillon à vous, et les commandes f, m, p.">
+  <meta property="og:image:alt" content="Aperçu de Burning Logs : des logs d'erreur en anglais rougeoyants comme des braises, avec en bas le bandeau horloge, Joyeux Noël et bon réveillon à vous, et les commandes f, m, p.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="cheminee - le feu de logs">
+  <meta name="twitter:title" content="Burning Logs">
   <meta name="twitter:description" content="Des logs d'erreur qui brûlent comme un feu de bois. Une page entièrement exécutée en Blood (WebAssembly), musique MIDI synthétisée, horloge, et [f] pour remettre des logs dans le feu.">
   <meta name="twitter:image" content="https://cheminee.tostivint.bzh/og.png">
-  <meta name="twitter:image:alt" content="Aperçu de cheminee : des logs d'erreur rougeoyants et le bandeau Joyeux Noël et bon réveillon à vous.">
+  <meta name="twitter:image:alt" content="Aperçu de Burning Logs : des logs d'erreur rougeoyants et le bandeau Joyeux Noël et bon réveillon à vous.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23160d0a'/%3E%3Ctext x='32' y='45' font-size='38' text-anchor='middle' fill='%23ffb347'%3E%E2%9C%A6%3C/text%3E%3C/svg%3E">
   <style>
     :root { color-scheme: dark; }
@@ -47,7 +47,7 @@
   </style>
 </head>
 <body>
-  <canvas id="cheminee" width="1024" height="576" role="img" aria-label="Flux de logs d'erreur en anglais qui s'écrivent et brûlent comme des bûches dans un feu de bois. Bandeau : horloge, Joyeux Noël et bon réveillon à vous, boutons f remettre des logs dans le feu, m musique, p pause, plein écran."></canvas>
+  <canvas id="cheminee" width="1024" height="576" role="img" aria-label="Burning Logs : flux de logs d'erreur en anglais qui s'écrivent et brûlent comme des bûches dans un feu de bois. Bandeau : horloge, Joyeux Noël et bon réveillon à vous, boutons f remettre des logs dans le feu, m musique, p pause, gh ouvrir le dépôt GitHub, plein écran."></canvas>
   <noscript><p class="noscript">Ce site est une page Blood (WebAssembly) : activez JavaScript pour que le feu prenne.</p></noscript>
   <script>
   (function () {
@@ -61,7 +61,8 @@
     var ctx2d = canvas.getContext('2d', { alpha: false });
     var ex = null, h = 0n, fbPtr = 0, audPtr = 0, image = null, mem = null;
     var actx = null, anode = null, wantMusic = false;
-    var lastClock = 0;
+    var lastClock = 0, hoverId = -1;
+    var REPO_URL = 'https://github.com/atostivint/cheminee';
 
     function localClock() {
       var d = new Date();
@@ -113,6 +114,10 @@
         }
       } catch (err) {}
     }
+    function applyLinks() {
+      if (ex.p_take_git(h) === 0) return;
+      window.open(REPO_URL, '_blank', 'noopener,noreferrer');
+    }
     function toLogical(clientX, clientY) {
       var r = canvas.getBoundingClientRect();
       var s = Math.min(r.width / W, r.height / H);
@@ -131,6 +136,18 @@
       ex.p_click(h, p[0], p[1]);
       syncAudio();
       applyFullscreen();
+      applyLinks();
+    });
+    canvas.addEventListener('pointermove', function (e) {
+      if (!ex) return;
+      var p = toLogical(e.clientX, e.clientY);
+      var hid = ex.p_hover(h, p[0], p[1]);
+      if (hid === hoverId) return;
+      hoverId = hid;
+      var titles = ['', 'Remettre des logs dans le feu (f)', 'Musique on/off (m)', 'Pause / reprendre (p)', 'Ouvrir le dépôt GitHub', 'Plein écran'];
+      var clickable = hid >= 1;
+      canvas.style.cursor = clickable ? 'pointer' : 'default';
+      canvas.title = titles[hid] || '';
     });
     window.addEventListener('keydown', function (e) {
       if (!ex || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -155,6 +172,7 @@
       ex.p_frame(h, fbPtr, Math.round(dt * 1000));
       ctx2d.putImageData(imageData(), 0, 0);
       syncAudio();
+      applyLinks();
       requestAnimationFrame(frame);
     }
 
