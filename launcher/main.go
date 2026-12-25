@@ -40,6 +40,17 @@ func openBrowser(url string) error {
 	return cmd.Start()
 }
 
+func isSSH() bool {
+	return os.Getenv("SSH_CONNECTION") != "" || os.Getenv("SSH_CLIENT") != "" || os.Getenv("SSH_TTY") != ""
+}
+
+func hasDisplay() bool {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		return true
+	}
+	return os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != ""
+}
+
 func main() {
 	port := flag.Int("port", 0, "port local (0 = port libre automatique)")
 	noOpen := flag.Bool("no-open", false, "ne pas ouvrir le navigateur")
@@ -64,7 +75,23 @@ func main() {
 	fmt.Println("Burning Logs - le feu de logs")
 	fmt.Println("Adresse locale :", url)
 	fmt.Println("Laissez cette fenetre ouverte ; Ctrl+C pour quitter.")
-	if !*noOpen {
+	ssh := isSSH()
+	headless := !hasDisplay()
+	// En SSH ou sans affichage (serveur, conteneur), on n'essaie pas d'ouvrir un
+	// navigateur : on affiche l'adresse et, en SSH, la commande de tunnel a copier.
+	if *noOpen || ssh || headless {
+		if ssh {
+			port := ln.Addr().(*net.TCPAddr).Port
+			fmt.Println()
+			fmt.Println("Session SSH detectee : aucun navigateur n'est ouvert sur cette machine.")
+			fmt.Println("Pour voir la page depuis ta machine locale, cree un tunnel :")
+			fmt.Printf("    ssh -L %d:127.0.0.1:%d <utilisateur>@<cette-machine>\n", port, port)
+			fmt.Printf("puis ouvre http://127.0.0.1:%d/ dans ton navigateur.\n", port)
+		} else if headless && !*noOpen {
+			fmt.Println()
+			fmt.Println("Aucun affichage detecte (pas de DISPLAY/WAYLAND) : ouvre l'adresse ci-dessus depuis un navigateur.")
+		}
+	} else {
 		time.Sleep(200 * time.Millisecond)
 		if err := openBrowser(url); err != nil {
 			fmt.Println("Impossible d'ouvrir le navigateur automatiquement : ouvrez l'adresse ci-dessus a la main.")

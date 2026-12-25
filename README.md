@@ -47,7 +47,7 @@ Pour lancer Burning Logs sans navigateur ouvert à la main, des exécutables aut
 - macOS : `burning-logs-macos-amd64` / `burning-logs-macos-arm64`
 - BSD : `burning-logs-freebsd-amd64`, `burning-logs-openbsd-amd64`, `burning-logs-netbsd-amd64`
 
-Double-clique (ou lance le fichier) : il ouvre la page dans ton navigateur par défaut. Laisse la fenêtre ouverte, Ctrl+C pour quitter. Options : `--no-open`, `--port N`.
+Ils sont aussi téléchargeables directement depuis la page, avec le bouton `[dl]`. Double-clique (ou lance le fichier) : il ouvre la page dans ton navigateur par défaut. Laisse la fenêtre ouverte, Ctrl+C pour quitter. Options : `--no-open`, `--port N`. En SSH ou sans affichage, aucun navigateur n'est lancé : le programme affiche l'adresse et la commande `ssh -L ...` à copier pour ouvrir la page depuis ta machine.
 
 ## Le dépôt
 

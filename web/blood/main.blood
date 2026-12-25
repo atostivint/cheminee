@@ -98,12 +98,21 @@ struct Page {
     music_on: bool,
     fs_requested: bool,
     git_requested: bool,
+    dl_open: bool,
+    dl_requested: u8,
+    dl_hx0: u64,
+    dl_hw: u64,
+    dl_hy: u64,
+    dl_rh: u64,
+    dl_close_y: u64,
     hit_f0: u64,
     hit_f1: u64,
     hit_m0: u64,
     hit_m1: u64,
     hit_p0: u64,
     hit_p1: u64,
+    hit_dl0: u64,
+    hit_dl1: u64,
     hit_gh0: u64,
     hit_gh1: u64,
     hit_g0: u64,
@@ -639,12 +648,21 @@ fn Page.new(seed: u64, year: u64, month: u64, day: u64, sod: u64, vw: u64, vh: u
         music_on: true,
         fs_requested: false,
         git_requested: false,
+        dl_open: false,
+        dl_requested: 0u8,
+        dl_hx0: 0u64,
+        dl_hw: 0u64,
+        dl_hy: 0u64,
+        dl_rh: 1u64,
+        dl_close_y: 0u64,
         hit_f0: 0u64,
         hit_f1: 0u64,
         hit_m0: 0u64,
         hit_m1: 0u64,
         hit_p0: 0u64,
         hit_p1: 0u64,
+        hit_dl0: 0u64,
+        hit_dl1: 0u64,
         hit_gh0: 0u64,
         hit_gh1: 0u64,
         hit_g0: 0u64,
@@ -695,6 +713,12 @@ fn Page.draw_footer_controls(mut s: Page, x0: u64, y: u64, mode: u8, bg: u32) ->
     s.hit_p1 = x * 8u64
     x = s.put(x, y, " ", bg, bg, false)
 
+    // Bouton de téléchargement des exécutables (Windows, Linux, macOS, BSD).
+    s.hit_dl0 = x * 8u64
+    x = s.put(x, y, "[dl]", keycol, bg, true)
+    s.hit_dl1 = x * 8u64
+    x = s.put(x, y, " ", bg, bg, false)
+
     // Bouton du dépôt GitHub : ouvre https://github.com/atostivint/cheminee dans un nouvel onglet.
     s.hit_gh0 = x * 8u64
     x = s.put(x, y, "[gh]", keycol, bg, true)
@@ -723,6 +747,8 @@ fn Page.draw_footer(mut s: Page) {
     s.hit_m1 = 0u64
     s.hit_p0 = 0u64
     s.hit_p1 = 0u64
+    s.hit_dl0 = 0u64
+    s.hit_dl1 = 0u64
     s.hit_gh0 = 0u64
     s.hit_gh1 = 0u64
     s.hit_g0 = 0u64
@@ -736,8 +762,8 @@ fn Page.draw_footer(mut s: Page) {
 
     let mlabel = if s.music_on { " musique on" } else { " musique off" }
     let plabel = if s.paused { " reprendre" } else { " pause" }
-    let cw_full = 3u64 + text_cols(" remettre des logs dans le feu") + 1u64 + 3u64 + text_cols(mlabel) + 1u64 + 3u64 + text_cols(plabel) + 1u64 + 4u64 + 1u64 + 3u64
-    let cw_short = 3u64 + text_cols(" + de logs") + 1u64 + 3u64 + text_cols(mlabel) + 1u64 + 3u64 + text_cols(plabel) + 1u64 + 4u64 + 1u64 + 3u64
+    let cw_full = 3u64 + text_cols(" remettre des logs dans le feu") + 1u64 + 3u64 + text_cols(mlabel) + 1u64 + 3u64 + text_cols(plabel) + 1u64 + 4u64 + 1u64 + 4u64 + 1u64 + 3u64
+    let cw_short = 3u64 + text_cols(" + de logs") + 1u64 + 3u64 + text_cols(mlabel) + 1u64 + 3u64 + text_cols(plabel) + 1u64 + 4u64 + 1u64 + 4u64 + 1u64 + 3u64
 
     let greet = g_tiny
     let cmode = 1u8
@@ -1459,14 +1485,15 @@ fn Page.mobile_footer(mut s: Page, fb: std.ffi.MutPtr<u32>) needs { std.Unsafe }
     }
     draw_text_window_px(fb, 8u64, footer_y + 6u64, msg, 0xFFE8C2u32, 2u64, 2u64, s.fb_w, max_chars, shift)
 
-    // Quatre petits boutons côte à côte, sur une seule ligne au bas de l'écran.
+    // Cinq petits boutons côte à côte en bas : [f] [m] [p] [dl] [gh].
     let by = footer_y + 30u64
     let bh = 68u64
-    let bw = (s.fb_w - 40u64) / 4u64
+    let bw = (s.fb_w - 48u64) / 5u64
     let x0 = 8u64
     let x1 = x0 + bw + 8u64
     let x2 = x1 + bw + 8u64
     let x3 = x2 + bw + 8u64
+    let x4 = x3 + bw + 8u64
 
     s.hit_f0 = x0
     s.hit_f1 = x0 + bw
@@ -1482,14 +1509,82 @@ fn Page.mobile_footer(mut s: Page, fb: std.ffi.MutPtr<u32>) needs { std.Unsafe }
     let pstate = if s.paused { "figé" } else { "en cours" }
     draw_mobile_button(fb, s.fb_w, x2, by, bw, bh, "[p] pause", pstate, p_on, !s.paused)
 
-    s.hit_gh0 = x3
-    s.hit_gh1 = x3 + bw
-    draw_mobile_button(fb, s.fb_w, x3, by, bw, bh, "[gh]", "GitHub", false, true)
+    s.hit_dl0 = x3
+    s.hit_dl1 = x3 + bw
+    draw_mobile_button(fb, s.fb_w, x3, by, bw, bh, "[dl] exe", "télécharger", s.dl_open, s.dl_open)
+
+    s.hit_gh0 = x4
+    s.hit_gh1 = x4 + bw
+    draw_mobile_button(fb, s.fb_w, x4, by, bw, bh, "[gh]", "GitHub", false, true)
 
     // Pas de bouton plein écran sur mobile.
     s.hit_g0 = 0u64
     s.hit_g1 = 0u64
     let _ = fb
+}
+
+// ---------------------------------------------------------------------------
+// Panneau de téléchargement des exécutables (touche/zone [dl])
+// ---------------------------------------------------------------------------
+
+fn Page.dl_overlay(mut s: Page, fb: std.ffi.MutPtr<u32>) needs { std.Unsafe } {
+    let bw = s.fb_w
+    let bh = s.fb_h
+    let pw = if s.mobile { bw - 32u64 } else { if bw > 840u64 { 760u64 } else { bw - 80u64 } }
+    if pw < 180u64 { pw = 180u64 }
+    let pad = 12u64
+    let row_h = if s.mobile { 54u64 } else { 30u64 }
+    let title_h = if s.mobile { 56u64 } else { 34u64 }
+    let close_h = if s.mobile { 50u64 } else { 26u64 }
+    let ph = pad + title_h + 8u64 * row_h + 8u64 + close_h + pad
+    if ph > bh && !s.mobile {
+        row_h = 24u64
+        title_h = 28u64
+        close_h = 22u64
+        ph = pad + title_h + 8u64 * row_h + 8u64 + close_h + pad
+    }
+    let px = (bw - pw) / 2u64
+    let py = if bh > ph { (bh - ph) / 2u64 } else { 0u64 }
+    fill_rect_px(fb, px, py, pw, ph, pix(0x8A5A3Au32), bw)
+    fill_rect_px(fb, px + 2u64, py + 2u64, pw - 4u64, ph - 4u64, pix(0x120B09u32), bw)
+
+    let hx = px + pad
+    let hw = pw - 2u64 * pad
+    let sx = if s.mobile { 2u64 } else { 1u64 }
+    let sy = if s.mobile { 3u64 } else { 2u64 }
+    let glyph_h = 8u64 * sy
+
+    let title = "Télécharger Burning Logs"
+    let tw = text_cols(title) * 8u64 * sx
+    draw_text_px(fb, px + (pw - tw) / 2u64, py + pad + 4u64, title, 0xFFE8C2u32, sx, sy, bw)
+
+    let labels: [str; 8] = ["Windows 64 bits", "Linux 64 bits", "Linux ARM64", "macOS Intel", "macOS Apple Silicon", "FreeBSD 64 bits", "OpenBSD 64 bits", "NetBSD 64 bits"]
+    let ry = py + pad + title_h
+    s.dl_hx0 = hx
+    s.dl_hw = hw
+    s.dl_hy = ry
+    s.dl_rh = row_h
+    for i in 0..8u64 {
+        let y = ry + i * row_h
+        fill_rect_px(fb, hx, y, hw, row_h - 2u64, pix(0x3A2418u32), bw)
+        fill_rect_px(fb, hx + 1u64, y + 1u64, hw - 2u64, row_h - 4u64, pix(0x1D120Eu32), bw)
+        let label = labels[i]
+        let lw = text_cols(label) * 8u64 * sx
+        let ly = y + (row_h - 2u64 - glyph_h) / 2u64
+        draw_text_px(fb, hx + (hw - lw) / 2u64, ly, label, 0xFFE8C2u32, sx, sy, bw)
+    }
+    let cy = ry + 8u64 * row_h + 8u64
+    s.dl_close_y = cy
+    fill_rect_px(fb, hx, cy, hw, close_h, pix(0x3A2418u32), bw)
+    fill_rect_px(fb, hx + 1u64, cy + 1u64, hw - 2u64, close_h - 2u64, pix(0x2A150Eu32), bw)
+    let ctxt = "[X] Fermer"
+    let cw2 = text_cols(ctxt) * 8u64 * sx
+    draw_text_px(fb, hx + (hw - cw2) / 2u64, cy + (close_h - glyph_h) / 2u64, ctxt, 0xFFD166u32, sx, sy, bw)
+    let _ = fb
+}
+
+fn Page.toggle_downloads(mut s: Page) {
+    s.dl_open = !s.dl_open
 }
 
 @export("p_init")
@@ -1579,6 +1674,9 @@ pub fn c_frame(h: u64, fb_addr: u32, dt_us: u32) -> u32 {
         if s.mobile {
             s.mobile_footer(fb)
         }
+        if s.dl_open {
+            s.dl_overlay(fb)
+        }
     }
     std.hot.box_put<Page>(h, move s)
     1u32
@@ -1587,8 +1685,10 @@ pub fn c_frame(h: u64, fb_addr: u32, dt_us: u32) -> u32 {
 @export("p_key")
 pub fn c_key(h: u64, cp: u32) -> u32 {
     let .Some(s) = std.hot.try_box_take<Page>(h) else { return 0u32 }
-    if cp == 102u32 {
-        s.take_burst()
+    if cp == 27u32 {
+        s.dl_open = false
+    } else if cp == 102u32 {
+        if !s.dl_open { s.take_burst() }
     } else if cp == 109u32 {
         s.toggle_music()
     } else if cp == 112u32 || cp == 32u32 {
@@ -1603,6 +1703,24 @@ pub fn c_click(h: u64, x: u32, y: u32) -> u32 {
     let .Some(s) = std.hot.try_box_take<Page>(h) else { return 0u32 }
     let px = x.to_u64()
     let py = y.to_u64()
+    // Panneau de téléchargement ouvert : on intercepte tous les clics.
+    if s.dl_open {
+        if px >= s.dl_hx0 && px < s.dl_hx0 + s.dl_hw {
+            if py >= s.dl_hy && py < s.dl_hy + 8u64 * s.dl_rh {
+                let idx = (py - s.dl_hy) / s.dl_rh
+                s.dl_requested = (idx + 1u64).to_u8()
+                s.dl_open = false
+            } else if py >= s.dl_close_y && py < s.dl_close_y + s.dl_rh {
+                s.dl_open = false
+            } else if py < s.dl_hy || py >= s.dl_close_y + s.dl_rh {
+                s.dl_open = false
+            }
+        } else {
+            s.dl_open = false
+        }
+        std.hot.box_put<Page>(h, move s)
+        return 1u32
+    }
     let top = if s.mobile { s.log_rows * 32u64 + 24u64 } else { s.log_rows * 16u64 }
     if py >= top {
         let upper = s.hit_split == 0u64 || py < s.hit_split
@@ -1613,6 +1731,8 @@ pub fn c_click(h: u64, x: u32, y: u32) -> u32 {
             s.toggle_music()
         } else if lower && px >= s.hit_p0 && px < s.hit_p1 && s.hit_p1 > s.hit_p0 {
             s.toggle_pause()
+        } else if lower && px >= s.hit_dl0 && px < s.hit_dl1 && s.hit_dl1 > s.hit_dl0 {
+            s.toggle_downloads()
         } else if lower && px >= s.hit_gh0 && px < s.hit_gh1 && s.hit_gh1 > s.hit_gh0 {
             s.git_requested = true
         } else if lower && px >= s.hit_g0 && px < s.hit_g1 && s.hit_g1 > s.hit_g0 {
@@ -1649,23 +1769,44 @@ pub fn c_hover(h: u64, x: u32, y: u32) -> u32 {
     let .Some(s) = std.hot.try_box_take<Page>(h) else { return 0u32 }
     let px = x.to_u64()
     let py = y.to_u64()
-    let top = if s.mobile { s.log_rows * 32u64 + 24u64 } else { s.log_rows * 16u64 }
     let r = 0u32
-    if py >= top {
-        let upper = s.hit_split == 0u64 || py < s.hit_split
-        let lower = s.hit_split == 0u64 || py >= s.hit_split
-        if upper && px >= s.hit_f0 && px < s.hit_f1 && s.hit_f1 > s.hit_f0 {
-            r = 1u32
-        } else if lower && px >= s.hit_m0 && px < s.hit_m1 && s.hit_m1 > s.hit_m0 {
-            r = 2u32
-        } else if lower && px >= s.hit_p0 && px < s.hit_p1 && s.hit_p1 > s.hit_p0 {
-            r = 3u32
-        } else if lower && px >= s.hit_gh0 && px < s.hit_gh1 && s.hit_gh1 > s.hit_gh0 {
-            r = 4u32
-        } else if lower && px >= s.hit_g0 && px < s.hit_g1 && s.hit_g1 > s.hit_g0 {
-            r = 5u32
+    if s.dl_open {
+        if px >= s.dl_hx0 && px < s.dl_hx0 + s.dl_hw {
+            let in_rows = py >= s.dl_hy && py < s.dl_hy + 8u64 * s.dl_rh
+            let in_close = py >= s.dl_close_y && py < s.dl_close_y + s.dl_rh
+            if in_rows || in_close {
+                r = 7u32
+            }
+        }
+    } else {
+        let top = if s.mobile { s.log_rows * 32u64 + 24u64 } else { s.log_rows * 16u64 }
+        if py >= top {
+            let upper = s.hit_split == 0u64 || py < s.hit_split
+            let lower = s.hit_split == 0u64 || py >= s.hit_split
+            if upper && px >= s.hit_f0 && px < s.hit_f1 && s.hit_f1 > s.hit_f0 {
+                r = 1u32
+            } else if lower && px >= s.hit_m0 && px < s.hit_m1 && s.hit_m1 > s.hit_m0 {
+                r = 2u32
+            } else if lower && px >= s.hit_p0 && px < s.hit_p1 && s.hit_p1 > s.hit_p0 {
+                r = 3u32
+            } else if lower && px >= s.hit_dl0 && px < s.hit_dl1 && s.hit_dl1 > s.hit_dl0 {
+                r = 6u32
+            } else if lower && px >= s.hit_gh0 && px < s.hit_gh1 && s.hit_gh1 > s.hit_gh0 {
+                r = 4u32
+            } else if lower && px >= s.hit_g0 && px < s.hit_g1 && s.hit_g1 > s.hit_g0 {
+                r = 5u32
+            }
         }
     }
+    std.hot.box_put<Page>(h, move s)
+    r
+}
+
+@export("p_take_dl")
+pub fn c_take_dl(h: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Page>(h) else { return 0u32 }
+    let r = s.dl_requested.to_u32()
+    s.dl_requested = 0u8
     std.hot.box_put<Page>(h, move s)
     r
 }

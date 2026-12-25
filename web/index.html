@@ -67,6 +67,18 @@
     var actx = null, anode = null;
     var lastClock = 0, hoverId = -1;
     var REPO_URL = 'https://github.com/atostivint/cheminee';
+    // Exécutables publiés dans la release GitHub « latest » (téléchargement direct depuis la page).
+    var DL_BASE = 'https://github.com/atostivint/cheminee/releases/latest/download/';
+    var DL_FILES = [
+      'burning-logs-windows-amd64.exe',
+      'burning-logs-linux-amd64',
+      'burning-logs-linux-arm64',
+      'burning-logs-macos-amd64',
+      'burning-logs-macos-arm64',
+      'burning-logs-freebsd-amd64',
+      'burning-logs-openbsd-amd64',
+      'burning-logs-netbsd-amd64'
+    ];
 
     function localClock() {
       var d = new Date();
@@ -168,6 +180,18 @@
       } catch (err) { fsPending = false; }
     }
     function applyLinks() {
+      var dl = ex.p_take_dl(h);
+      if (dl >= 1 && dl <= DL_FILES.length) {
+        // Téléchargement direct du fichier hébergé sur le site.
+        var a = document.createElement('a');
+        a.href = DL_BASE + DL_FILES[dl - 1];
+        a.download = DL_FILES[dl - 1];
+        a.rel = 'noopener';
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () { if (a.parentNode) a.parentNode.removeChild(a); }, 1000);
+      }
       if (ex.p_take_git(h) === 0) return;
       window.open(REPO_URL, '_blank', 'noopener,noreferrer');
     }
@@ -196,7 +220,7 @@
       var hid = ex.p_hover(h, p[0], p[1]);
       if (hid === hoverId) return;
       hoverId = hid;
-      var titles = ['', 'Remettre des logs dans le feu (f)', 'Musique on/off (m) - les craquements restent', 'Pause / reprendre (p)', 'Ouvrir le dépôt GitHub', 'Plein écran'];
+      var titles = ['', 'Remettre des logs dans le feu (f)', 'Musique on/off (m) - les craquements restent', 'Pause / reprendre (p)', 'Ouvrir le dépôt GitHub', 'Plein écran', 'Télécharger les exécutables (Windows, Linux, macOS, BSD)', 'Cliquer'];
       canvas.style.cursor = hid >= 1 ? 'pointer' : 'default';
       canvas.title = titles[hid] || '';
     });
@@ -208,6 +232,7 @@
       else if (k === 'm' || k === 'M') cp = 109;
       else if (k === 'p' || k === 'P') cp = 112;
       else if (k === ' ' || k === 'Spacebar') { cp = 32; e.preventDefault(); }
+      else if (k === 'Escape') cp = 27;
       if (!cp) return;
       ex.p_key(h, cp);
     });
@@ -252,6 +277,7 @@
         events: ex.p_events(h),
         totalMs: ex.p_total_ms(h),
         musicOn: function () { return ex.p_music_on(h) !== 0; },
+        downloadRequested: function () { return ex.p_take_dl(h); },
         audioState: function () { return actx ? actx.state : 'none'; },
         text: function () {
           var px = new Uint32Array(ex.memory.buffer, fbPtr, W * H);
