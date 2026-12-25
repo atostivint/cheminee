@@ -38,6 +38,9 @@ blood build
 - Exports : `p_init(seed, an, mois, jour, secondes_du_jour) -> handle u64`, `p_clock`, `p_frame(h, ptr_image, dt_us)`, `p_key(h, code)` (f=102, m=109, p=112, espace=32), `p_click(h, x, y)`, `p_hover(h, x, y)` (1 f, 2 m, 3 p, 4 gh, 5 plein écran), `p_take_fs`, `p_take_git`, `p_music_on`, `p_audio(h, ptr, frames)`, `p_audio_reset`, sondes `p_state`, `p_scroll`, `p_lines`, `p_burst_ms`, `p_flash`, `p_time_ms`, `p_events`, `p_total_ms`.
 - Bouton `[gh]` : uniquement web ; `p_take_git` → JS ouvre `https://github.com/atostivint/cheminee` (`_blank`, `noopener,noreferrer`).
 - Le bandeau utilise des espaces de 1 cellule entre commandes ; quand musique + pause sont actifs, le libellé `f` passe en version courte « + de logs ».
+- Musique ON par défaut (`music_on: true` dans `Page.new`). Le JS crée l'AudioContext au chargement (souvent suspendu par la politique d'autoplay), puis `unlockAudio` sur `pointerdown`/`keydown`/`touchstart` le reprend sans avoir à appuyer sur `m`. `m` reste le mute on/off.
+- Firefox : ne jamais garder une `ImageData` construite sur un ancien `memory.buffer` — quand le wasm grandit sa mémoire, l'ancien buffer est détaché et `putImageData` figeait/cassait l'onglet. `imageData()` compare `fbBuffer` (référence au buffer stocké) à `ex.memory.buffer` et recrée l'ImageData après croissance.
+- Affichage plafonné à 1280×720 (16:9) centré sur fond noir via `width: min(100vw, 1280px, calc(100dvh * 16 / 9)); aspect-ratio: 16/9` ; en dessous, le canvas se réduit pour tenir dans la fenêtre.
 
 ### Reconstruire le wasm
 

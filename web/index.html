@@ -31,10 +31,11 @@
     body { display: flex; align-items: center; justify-content: center; }
     #cheminee {
       display: block;
-      width: 100vw;
-      height: 100vh;
-      height: 100dvh;
-      object-fit: contain;
+      /* Taille plafonnée : sur grand écran, le feu reste dans un cadre 1280x720 (16:9) entouré de noir. */
+      width: min(100vw, 1280px, calc(100vh * 16 / 9));
+      width: min(100vw, 1280px, calc(100dvh * 16 / 9));
+      height: auto;
+      aspect-ratio: 16 / 9;
       background: #050506;
       image-rendering: pixelated;
       image-rendering: crisp-edges;
@@ -59,7 +60,7 @@
     var W = 1024, H = 576, AUDIO_FRAMES = 4096;
     var canvas = document.getElementById('cheminee');
     var ctx2d = canvas.getContext('2d', { alpha: false });
-    var ex = null, h = 0n, fbPtr = 0, audPtr = 0, image = null, mem = null;
+    var ex = null, h = 0n, fbPtr = 0, audPtr = 0, image = null, fbBuffer = null;
     var actx = null, anode = null, wantMusic = false;
     var lastClock = 0, hoverId = -1;
     var REPO_URL = 'https://github.com/atostivint/cheminee';
@@ -73,9 +74,13 @@
       ex.p_clock(h, c[0], c[1], c[2], c[3]);
     }
     function imageData() {
-      if (!mem || mem.buffer !== ex.memory.buffer || !image) {
-        mem = ex.memory;
-        image = new ImageData(new Uint8ClampedArray(mem.buffer, fbPtr, W * H * 4), W, H);
+      // Important : quand le wasm grandit sa mémoire, l'ancien buffer est détaché.
+      // On garde donc une référence au buffer lui-même (et pas à memory.buffer, qui
+      // renvoie toujours le buffer courant) pour recréer l'ImageData.
+      var buf = ex.memory.buffer;
+      if (!image || fbBuffer !== buf) {
+        fbBuffer = buf;
+        image = new ImageData(new Uint8ClampedArray(buf, fbPtr, W * H * 4), W, H);
       }
       return image;
     }
@@ -104,6 +109,17 @@
       wantMusic = on;
       if (on) startAudio(); else stopAudio();
     }
+    // La musique est activée par défaut. Les navigateurs bloquent le son tant qu'il
+    // n'y a pas eu d'interaction : au premier clic / touche / toucher, on relance le
+    // contexte audio automatiquement (sans avoir à appuyer sur m).
+    function unlockAudio() {
+      if (wantMusic && actx && actx.state !== 'running') {
+        var p = actx.resume(); if (p && p.catch) p.catch(function () {});
+      }
+    }
+    document.addEventListener('pointerdown', unlockAudio, true);
+    document.addEventListener('keydown', unlockAudio, true);
+    document.addEventListener('touchstart', unlockAudio, { capture: true, passive: true });
     function applyFullscreen() {
       if (ex.p_take_fs(h) === 0) return;
       try {
@@ -194,6 +210,7 @@
       api = {
         ex: ex,
         handle: h,
+        fbPtr: fbPtr,
         events: ex.p_events(h),
         totalMs: ex.p_total_ms(h),
         musicOn: function () { return ex.p_music_on(h) !== 0; },
@@ -206,6 +223,8 @@
         }
       };
       window.__cheminee = api;
+      wantMusic = ex.p_music_on(h) !== 0;
+      if (wantMusic) startAudio();
       requestAnimationFrame(frame);
     }).catch(function (err) {
       ctx2d.fillStyle = '#160d0a'; ctx2d.fillRect(0, 0, W, H);

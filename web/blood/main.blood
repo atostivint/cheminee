@@ -596,7 +596,7 @@ fn Page.new(seed: u64, year: u64, month: u64, day: u64, sod: u64) -> Page {
         next_burst: 22.0,
         cells: Vec.filled<Cell>(COLS * ROWS, blank),
         frame_idx: 0u64,
-        music_on: false,
+        music_on: true,
         fs_requested: false,
         git_requested: false,
         hit_f0: 0u64,
