@@ -710,10 +710,12 @@ fn Page.draw_footer_controls(mut s: Page, x0: u64, y: u64, mode: u8, bg: u32) ->
 fn Page.draw_footer(mut s: Page) {
     let bg = FOOTER_BG
     let y = s.log_rows
-    let g_full = "Joyeux Noël et bon réveillon à tous mes amis et à ma famille, et une bonne année 2027 !"
-    let g_mid = "Joyeux Noël, bon réveillon, bonne année 2027 à mes amis, ma famille"
-    let g_short = "Joyeux Noël, bon réveillon, bonne année 2027 !"
-    let g_tiny = "Joyeux Noël et bonne année 2027 !"
+    let g_full = "À mes amis, à ma famille, mes collègues et vous qui êtes sur cette page, je vous souhaite un bon réveillon et de bonnes fêtes de fin d'année !"
+    let g_a = "À mes amis, à ma famille, mes collègues et vous qui êtes sur cette page, bon réveillon et bonnes fêtes de fin d'année !"
+    let g_mid = "À mes amis, à ma famille, mes collègues et vous, bon réveillon et bonnes fêtes de fin d'année !"
+    let g_short = "À mes amis, ma famille, mes collègues et vous, bon réveillon et bonnes fêtes !"
+    let g_b = "À mes amis, ma famille, mes collègues et vous, bonnes fêtes !"
+    let g_tiny = "Bon réveillon et bonnes fêtes !"
 
     s.hit_f0 = 0u64
     s.hit_f1 = 0u64
@@ -737,24 +739,48 @@ fn Page.draw_footer(mut s: Page) {
     let cw_full = 3u64 + text_cols(" remettre des logs dans le feu") + 1u64 + 3u64 + text_cols(mlabel) + 1u64 + 3u64 + text_cols(plabel) + 1u64 + 4u64 + 1u64 + 3u64
     let cw_short = 3u64 + text_cols(" + de logs") + 1u64 + 3u64 + text_cols(mlabel) + 1u64 + 3u64 + text_cols(plabel) + 1u64 + 4u64 + 1u64 + 3u64
 
-    let greet = g_short
+    let greet = g_tiny
     let cmode = 1u8
     let has_greet = true
-    let w_full = 1u64 + clk_w + sep_w + text_cols(g_full) + sep_w + cw_full + 1u64
-    if w_full <= s.cols {
+    let cw = cw_short
+    let chosen = 0u8
+    // Du plus long au plus court : on prend le premier message qui tient, avec
+    // les contrôles complets si possible, sinon avec les contrôles courts.
+    if 1u64 + clk_w + sep_w + text_cols(g_full) + sep_w + cw_full + 1u64 <= s.cols {
         greet = g_full
         cmode = 0u8
+        chosen = 1u8
     } else if 1u64 + clk_w + sep_w + text_cols(g_full) + sep_w + cw_short + 1u64 <= s.cols {
         greet = g_full
+        chosen = 1u8
+    } else if 1u64 + clk_w + sep_w + text_cols(g_a) + sep_w + cw_full + 1u64 <= s.cols {
+        greet = g_a
+        cmode = 0u8
+        chosen = 1u8
+    } else if 1u64 + clk_w + sep_w + text_cols(g_a) + sep_w + cw_short + 1u64 <= s.cols {
+        greet = g_a
+        chosen = 1u8
+    } else if 1u64 + clk_w + sep_w + text_cols(g_mid) + sep_w + cw_full + 1u64 <= s.cols {
+        greet = g_mid
+        cmode = 0u8
+        chosen = 1u8
     } else if 1u64 + clk_w + sep_w + text_cols(g_mid) + sep_w + cw_short + 1u64 <= s.cols {
         greet = g_mid
+        chosen = 1u8
     } else if 1u64 + clk_w + sep_w + text_cols(g_short) + sep_w + cw_short + 1u64 <= s.cols {
         greet = g_short
+        chosen = 1u8
+    } else if 1u64 + clk_w + sep_w + text_cols(g_b) + sep_w + cw_short + 1u64 <= s.cols {
+        greet = g_b
+        chosen = 1u8
     } else if 1u64 + clk_w + sep_w + text_cols(g_tiny) + sep_w + cw_short + 1u64 <= s.cols {
         greet = g_tiny
+        chosen = 1u8
     } else {
         has_greet = false
     }
+    let _unused = chosen
+    let _unused2 = cw
 
     if !has_greet {
         // Écran très étroit : on garde au moins les commandes essentielles.
@@ -1423,7 +1449,7 @@ fn Page.mobile_footer(mut s: Page, fb: std.ffi.MutPtr<u32>) needs { std.Unsafe }
 
     // Message personnel au-dessus des boutons. S'il est plus long que l'écran,
     // il défile doucement (marquee) pour être lu en entier.
-    let msg = "Joyeux Noël et bon réveillon à tous mes amis et à ma famille, et une bonne année 2027 !"
+    let msg = "À mes amis, à ma famille, mes collègues et vous qui êtes sur cette page, je vous souhaite un bon réveillon et de bonnes fêtes de fin d'année !"
     let max_chars = (s.fb_w - 16u64) / 16u64
     let total = text_cols(msg)
     let shift = 0u64

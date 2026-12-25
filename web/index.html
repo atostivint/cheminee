@@ -44,6 +44,7 @@
       -webkit-user-select: none;
       -webkit-tap-highlight-color: transparent;
     }
+    #cheminee:fullscreen, #cheminee:-webkit-full-screen { width: 100vw; height: 100vh; height: 100dvh; background: #050506; }
     .noscript { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; color: #ffd166; font: 16px/1.5 Consolas, Menlo, monospace; text-align: center; }
   </style>
 </head>
@@ -121,23 +122,50 @@
     // La grille Blood est calculée au chargement d'après la taille de l'écran.
     // Si la fenêtre change vraiment de taille (rotation, redimensionnement), on
     // recalcule la grille en rechargeant la page.
+    var fsPending = false;
+    function skipResizeReload() { return fsPending || !!document.fullscreenElement || !!(document.webkitFullscreenElement); }
     window.addEventListener('resize', function () {
+      // En plein écran, on ne recharge jamais : cela ferait sortir du plein écran.
+      // Le canvas (100vw x 100dvh) occupe simplement tout l'écran.
+      if (skipResizeReload()) return;
       var dw = Math.abs(window.innerWidth - startW);
       var dh = Math.abs(window.innerHeight - startH);
       if (dw > 60 || (!mobile && dh > 120)) {
         if (resizeTimer) clearTimeout(resizeTimer);
-        resizeTimer = setTimeout(function () { location.reload(); }, 350);
+        resizeTimer = setTimeout(function () { if (!skipResizeReload()) location.reload(); }, 350);
       }
     });
+    function onFullscreenChange() {
+      fsPending = false;
+      if (resizeTimer) { clearTimeout(resizeTimer); resizeTimer = null; }
+      // Nouvelle référence de taille : entrer ou sortir du plein écran ne doit pas
+      // déclencher de rechargement.
+      startW = window.innerWidth;
+      startH = window.innerHeight;
+    }
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', onFullscreenChange);
     function applyFullscreen() {
       if (ex.p_take_fs(h) === 0) return;
       try {
-        if (!document.fullscreenElement) {
-          if (canvas.requestFullscreen) canvas.requestFullscreen().catch(function () {});
-        } else if (document.exitFullscreen) {
-          document.exitFullscreen().catch(function () {});
+        var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+        if (!fsEl) {
+          fsPending = true;
+          var req = canvas.requestFullscreen || canvas.webkitRequestFullscreen;
+          if (req) {
+            var p = req.call(canvas);
+            if (p && p.catch) p.catch(function () { fsPending = false; });
+          } else {
+            fsPending = false;
+          }
+        } else {
+          var exit = document.exitFullscreen || document.webkitExitFullscreen;
+          if (exit) {
+            var p2 = exit.call(document);
+            if (p2 && p2.catch) p2.catch(function () {});
+          }
         }
-      } catch (err) {}
+      } catch (err) { fsPending = false; }
     }
     function applyLinks() {
       if (ex.p_take_git(h) === 0) return;
