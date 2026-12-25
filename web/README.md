@@ -23,6 +23,7 @@ python -m http.server 8765
 | `[f]` | Remettre des logs dans le feu (un clic dans le feu marche aussi) |
 | `[m]` | Musique on/off |
 | `[p]` | Pause / reprendre |
+| `[en]` / `[fr]` ou touche `l` | Passer le bandeau et les vœux en français / anglais |
 | `[gh]` | Ouvrir le dépôt GitHub |
 | `[⛶]` | Plein écran |
 

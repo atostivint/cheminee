@@ -75,6 +75,12 @@ Copy-Item -Force cheminee.wasm ..\cheminee.wasm
 - macOS : désactivé (pas d'accès machine, pas de SDK). Linux x86_64 : cross-build depuis Oracle non finalisé (timeout) ; les binaires publiés sont Windows x64 et Linux ARM64.
 - Release GitHub `v1.0.0` : `burning-logs-windows-amd64.exe` (= cheminee.exe) et `burning-logs-linux-arm64`. Pas de lanceur Go, pas de serveur.
 
+## Bilingue FR / EN (2026-12-26)
+
+- État `lang: u8` (0 = français, 1 = anglais) dans `Page` (web) et `Sim` (terminal Windows + port Linux). Bascule : touche `l`/`L` partout, clic sur le bouton `[en]`/`[fr]` du bandeau desktop, ou 4e bouton mobile `[en] English` / `[fr] français` (le bandeau mobile a 5 boutons : f, m, p, langue, gh). Hover id 8 = bouton langue.
+- Textes traduits : message personnel (6 paliers FR / 6 paliers EN), libellés des commandes (`add logs to the fire`, `music`, `pause`/`resume`, `quit`), marquee mobile. Les logs restent des logs d'erreur anglais. Export wasm inchangé (p_key 108 = 'l').
+- Terminal : `l` bascule le bandeau ; Linux ARM64 et Windows reconstruits.
+
 ## Crédits musique
 
 Voir `music/SOURCES.md` et `web/music/SOURCES.md` (MIDI de Noël domaine public / libres, synthétisés par Blood ; aucun fichier audio téléchargé).

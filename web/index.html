@@ -220,7 +220,7 @@
       var hid = ex.p_hover(h, p[0], p[1]);
       if (hid === hoverId) return;
       hoverId = hid;
-      var titles = ['', 'Remettre des logs dans le feu (f)', 'Musique on/off (m) - les craquements restent', 'Pause / reprendre (p)', 'Ouvrir le dépôt GitHub', 'Plein écran', 'Télécharger les exécutables (Windows, Linux, macOS, BSD)', 'Cliquer'];
+      var titles = ['', 'Remettre des logs dans le feu (f)', 'Musique on/off (m) - les craquements restent', 'Pause / reprendre (p)', 'Ouvrir le dépôt GitHub', 'Plein écran', 'Télécharger les exécutables (Windows, Linux, macOS, BSD)', 'Cliquer', 'Français / English (l)'];
       canvas.style.cursor = hid >= 1 ? 'pointer' : 'default';
       canvas.title = titles[hid] || '';
     });
@@ -230,6 +230,7 @@
       var cp = 0;
       if (k === 'f' || k === 'F') cp = 102;
       else if (k === 'm' || k === 'M') cp = 109;
+      else if (k === 'l' || k === 'L') cp = 108;
       else if (k === 'p' || k === 'P') cp = 112;
       else if (k === ' ' || k === 'Spacebar') { cp = 32; e.preventDefault(); }
       else if (k === 'Escape') cp = 27;

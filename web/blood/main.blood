@@ -98,6 +98,7 @@ struct Page {
     music_on: bool,
     fs_requested: bool,
     git_requested: bool,
+    lang: u8,
     dl_open: bool,
     dl_requested: u8,
     dl_hx0: u64,
@@ -111,6 +112,8 @@ struct Page {
     hit_m1: u64,
     hit_p0: u64,
     hit_p1: u64,
+    hit_lg0: u64,
+    hit_lg1: u64,
     hit_dl0: u64,
     hit_dl1: u64,
     hit_gh0: u64,
@@ -739,6 +742,7 @@ fn Page.new(seed: u64, year: u64, month: u64, day: u64, sod: u64, vw: u64, vh: u
         music_on: true,
         fs_requested: false,
         git_requested: false,
+        lang: 0u8,
         dl_open: false,
         dl_requested: 0u8,
         dl_hx0: 0u64,
@@ -752,6 +756,8 @@ fn Page.new(seed: u64, year: u64, month: u64, day: u64, sod: u64, vw: u64, vh: u
         hit_m1: 0u64,
         hit_p0: 0u64,
         hit_p1: 0u64,
+        hit_lg0: 0u64,
+        hit_lg1: 0u64,
         hit_dl0: 0u64,
         hit_dl1: 0u64,
         hit_gh0: 0u64,
@@ -781,30 +787,48 @@ fn Page.draw_footer_controls(mut s: Page, x0: u64, y: u64, mode: u8, bg: u32) ->
     let f_on = s.flash_key == 1u8 && s.flash_left > 0.0
     let m_on = s.flash_key == 2u8 && s.flash_left > 0.0
     let p_on = s.flash_key == 3u8 && s.flash_left > 0.0
+    let en = s.lang == 1u8
     let x = x0
 
     s.hit_f0 = x * 8u64
     x = s.put(x, y, "[f]", if f_on { hot } else { keycol }, bg, true)
-    let flabel = if mode == 0u8 { " remettre des logs dans le feu" } else { " + de logs" }
+    let flabel = if mode == 0u8 {
+        if en { " add logs to the fire" } else { " remettre des logs dans le feu" }
+    } else {
+        if en { " + logs" } else { " + de logs" }
+    }
     x = s.put(x, y, flabel, if f_on { 0xFFF0D8u32 } else { dim }, bg, f_on)
     s.hit_f1 = x * 8u64
     x = s.put(x, y, " ", bg, bg, false)
 
     s.hit_m0 = x * 8u64
     x = s.put(x, y, "[m]", if m_on { hot } else { keycol }, bg, true)
-    let mlabel = if s.music_on { " musique on" } else { " musique off" }
+    let mlabel = if en {
+        if s.music_on { " music on" } else { " music off" }
+    } else {
+        if s.music_on { " musique on" } else { " musique off" }
+    }
     x = s.put(x, y, mlabel, if m_on { 0xFFF0D8u32 } else { dim }, bg, m_on)
     s.hit_m1 = x * 8u64
     x = s.put(x, y, " ", bg, bg, false)
 
     s.hit_p0 = x * 8u64
     x = s.put(x, y, "[p]", if p_on { hot } else { keycol }, bg, true)
-    let plabel = if s.paused { " reprendre" } else { " pause" }
+    let plabel = if en {
+        if s.paused { " resume" } else { " pause" }
+    } else {
+        if s.paused { " reprendre" } else { " pause" }
+    }
     x = s.put(x, y, plabel, if p_on { 0xFFF0D8u32 } else { dim }, bg, p_on)
     s.hit_p1 = x * 8u64
     x = s.put(x, y, " ", bg, bg, false)
 
-    // Bouton du dépôt GitHub : ouvre https://github.com/atostivint/cheminee dans un nouvel onglet.
+    // Bouton de langue : [en] quand on est en français, [fr] quand on est en anglais.
+    s.hit_lg0 = x * 8u64
+    x = s.put(x, y, if en { "[fr]" } else { "[en]" }, keycol, bg, true)
+    s.hit_lg1 = x * 8u64
+    x = s.put(x, y, " ", bg, bg, false)
+
     s.hit_gh0 = x * 8u64
     x = s.put(x, y, "[gh]", keycol, bg, true)
     s.hit_gh1 = x * 8u64
@@ -819,12 +843,13 @@ fn Page.draw_footer_controls(mut s: Page, x0: u64, y: u64, mode: u8, bg: u32) ->
 fn Page.draw_footer(mut s: Page) {
     let bg = FOOTER_BG
     let y = s.log_rows
-    let g_full = "À mes amis, à ma famille, mes collègues et vous qui êtes sur cette page, je vous souhaite un bon réveillon et de bonnes fêtes de fin d'année !"
-    let g_a = "À mes amis, à ma famille, mes collègues et vous qui êtes sur cette page, bon réveillon et bonnes fêtes de fin d'année !"
-    let g_mid = "À mes amis, à ma famille, mes collègues et vous, bon réveillon et bonnes fêtes de fin d'année !"
-    let g_short = "À mes amis, ma famille, mes collègues et vous, bon réveillon et bonnes fêtes !"
-    let g_b = "À mes amis, ma famille, mes collègues et vous, bonnes fêtes !"
-    let g_tiny = "Bon réveillon et bonnes fêtes !"
+    let en = s.lang == 1u8
+    let g_full = if en { "To my friends, my family, my colleagues and you who are on this page, I wish you a happy holiday season and a wonderful New Year!" } else { "À mes amis, à ma famille, mes collègues et vous qui êtes sur cette page, je vous souhaite un bon réveillon et de bonnes fêtes de fin d'année !" }
+    let g_a = if en { "To my friends, my family, my colleagues and you who are on this page, happy holidays and a wonderful New Year!" } else { "À mes amis, à ma famille, mes collègues et vous qui êtes sur cette page, bon réveillon et bonnes fêtes de fin d'année !" }
+    let g_mid = if en { "To my friends, my family, my colleagues and you, happy holidays and a wonderful New Year!" } else { "À mes amis, à ma famille, mes collègues et vous, bon réveillon et bonnes fêtes de fin d'année !" }
+    let g_short = if en { "To my friends, my family, my colleagues and you, happy holidays!" } else { "À mes amis, ma famille, mes collègues et vous, bon réveillon et bonnes fêtes !" }
+    let g_b = if en { "Happy holidays to my friends, family and colleagues!" } else { "À mes amis, ma famille, mes collègues et vous, bonnes fêtes !" }
+    let g_tiny = if en { "Happy holidays and best wishes!" } else { "Bon réveillon et bonnes fêtes !" }
 
     s.hit_f0 = 0u64
     s.hit_f1 = 0u64
@@ -832,6 +857,8 @@ fn Page.draw_footer(mut s: Page) {
     s.hit_m1 = 0u64
     s.hit_p0 = 0u64
     s.hit_p1 = 0u64
+    s.hit_lg0 = 0u64
+    s.hit_lg1 = 0u64
     s.hit_dl0 = 0u64
     s.hit_dl1 = 0u64
     s.hit_gh0 = 0u64
@@ -845,56 +872,50 @@ fn Page.draw_footer(mut s: Page) {
     let sep = "  ·  "
     let sep_w = 5u64
 
-    let mlabel = if s.music_on { " musique on" } else { " musique off" }
-    let plabel = if s.paused { " reprendre" } else { " pause" }
-    let cw_full = 3u64 + text_cols(" remettre des logs dans le feu") + 1u64 + 3u64 + text_cols(mlabel) + 1u64 + 3u64 + text_cols(plabel) + 1u64 + 4u64 + 1u64 + 3u64
-    let cw_short = 3u64 + text_cols(" + de logs") + 1u64 + 3u64 + text_cols(mlabel) + 1u64 + 3u64 + text_cols(plabel) + 1u64 + 4u64 + 1u64 + 3u64
+    let mlabel = if en {
+        if s.music_on { " music on" } else { " music off" }
+    } else {
+        if s.music_on { " musique on" } else { " musique off" }
+    }
+    let plabel = if en {
+        if s.paused { " resume" } else { " pause" }
+    } else {
+        if s.paused { " reprendre" } else { " pause" }
+    }
+    let ffull = if en { " add logs to the fire" } else { " remettre des logs dans le feu" }
+    let fshort = if en { " + logs" } else { " + de logs" }
+    let cw_full = 3u64 + text_cols(ffull) + 1u64 + 3u64 + text_cols(mlabel) + 1u64 + 3u64 + text_cols(plabel) + 1u64 + 4u64 + 1u64 + 4u64 + 1u64 + 3u64
+    let cw_short = 3u64 + text_cols(fshort) + 1u64 + 3u64 + text_cols(mlabel) + 1u64 + 3u64 + text_cols(plabel) + 1u64 + 4u64 + 1u64 + 4u64 + 1u64 + 3u64
 
     let greet = g_tiny
     let cmode = 1u8
     let has_greet = true
-    let cw = cw_short
-    let chosen = 0u8
-    // Du plus long au plus court : on prend le premier message qui tient, avec
-    // les contrôles complets si possible, sinon avec les contrôles courts.
     if 1u64 + clk_w + sep_w + text_cols(g_full) + sep_w + cw_full + 1u64 <= s.cols {
         greet = g_full
         cmode = 0u8
-        chosen = 1u8
     } else if 1u64 + clk_w + sep_w + text_cols(g_full) + sep_w + cw_short + 1u64 <= s.cols {
         greet = g_full
-        chosen = 1u8
     } else if 1u64 + clk_w + sep_w + text_cols(g_a) + sep_w + cw_full + 1u64 <= s.cols {
         greet = g_a
         cmode = 0u8
-        chosen = 1u8
     } else if 1u64 + clk_w + sep_w + text_cols(g_a) + sep_w + cw_short + 1u64 <= s.cols {
         greet = g_a
-        chosen = 1u8
     } else if 1u64 + clk_w + sep_w + text_cols(g_mid) + sep_w + cw_full + 1u64 <= s.cols {
         greet = g_mid
         cmode = 0u8
-        chosen = 1u8
     } else if 1u64 + clk_w + sep_w + text_cols(g_mid) + sep_w + cw_short + 1u64 <= s.cols {
         greet = g_mid
-        chosen = 1u8
     } else if 1u64 + clk_w + sep_w + text_cols(g_short) + sep_w + cw_short + 1u64 <= s.cols {
         greet = g_short
-        chosen = 1u8
     } else if 1u64 + clk_w + sep_w + text_cols(g_b) + sep_w + cw_short + 1u64 <= s.cols {
         greet = g_b
-        chosen = 1u8
     } else if 1u64 + clk_w + sep_w + text_cols(g_tiny) + sep_w + cw_short + 1u64 <= s.cols {
         greet = g_tiny
-        chosen = 1u8
     } else {
         has_greet = false
     }
-    let _unused = chosen
-    let _unused2 = cw
 
     if !has_greet {
-        // Écran très étroit : on garde au moins les commandes essentielles.
         if s.cols >= cw_short + 2u64 {
             let _ = s.draw_footer_controls(1u64, y, 1u8, bg)
         }
@@ -1452,6 +1473,10 @@ fn Page.toggle_pause(mut s: Page) {
     s.flash_left = 0.45
 }
 
+fn Page.toggle_lang(mut s: Page) {
+    if s.lang == 0u8 { s.lang = 1u8 } else { s.lang = 0u8 }
+}
+
 // ---------------------------------------------------------------------------
 // Exports WebAssembly (appelés par le fil JavaScript de index.html)
 // ---------------------------------------------------------------------------
@@ -1557,10 +1582,14 @@ fn Page.mobile_footer(mut s: Page, fb: std.ffi.MutPtr<u32>) needs { std.Unsafe }
     let f_on = s.flash_key == 1u8 && s.flash_left > 0.0
     let m_on = s.flash_key == 2u8 && s.flash_left > 0.0
     let p_on = s.flash_key == 3u8 && s.flash_left > 0.0
+    let en = s.lang == 1u8
 
-    // Message personnel au-dessus des boutons. S'il est plus long que l'écran,
-    // il défile doucement (marquee) pour être lu en entier.
-    let msg = "À mes amis, à ma famille, mes collègues et vous qui êtes sur cette page, je vous souhaite un bon réveillon et de bonnes fêtes de fin d'année !"
+    // Message personnel au-dessus des boutons (marquee s'il dépasse la largeur).
+    let msg = if en {
+        "To my friends, my family, my colleagues and you who are on this page, I wish you a happy holiday season and a wonderful New Year!"
+    } else {
+        "À mes amis, à ma famille, mes collègues et vous qui êtes sur cette page, je vous souhaite un bon réveillon et de bonnes fêtes de fin d'année !"
+    }
     let max_chars = (s.fb_w - 16u64) / 16u64
     let total = text_cols(msg)
     let shift = 0u64
@@ -1570,38 +1599,51 @@ fn Page.mobile_footer(mut s: Page, fb: std.ffi.MutPtr<u32>) needs { std.Unsafe }
     }
     draw_text_window_px(fb, 8u64, footer_y + 6u64, msg, 0xFFE8C2u32, 2u64, 2u64, s.fb_w, max_chars, shift)
 
-    // Quatre petits boutons côte à côte en bas : [f] [m] [p] [gh].
+    // Cinq petits boutons côte à côte : [f] [m] [p] [en/fr] [gh].
     let by = footer_y + 30u64
     let bh = 68u64
-    let bw = (s.fb_w - 40u64) / 4u64
+    let bw = (s.fb_w - 48u64) / 5u64
     let x0 = 8u64
     let x1 = x0 + bw + 8u64
     let x2 = x1 + bw + 8u64
     let x3 = x2 + bw + 8u64
+    let x4 = x3 + bw + 8u64
 
     s.hit_f0 = x0
     s.hit_f1 = x0 + bw
-    draw_mobile_button(fb, s.fb_w, x0, by, bw, bh, "[f] remettre", "des logs", f_on, f_on)
+    let fl1 = if en { "[f] add" } else { "[f] remettre" }
+    let fl2 = if en { "logs" } else { "des logs" }
+    draw_mobile_button(fb, s.fb_w, x0, by, bw, bh, fl1, fl2, f_on, f_on)
 
     s.hit_m0 = x1
     s.hit_m1 = x1 + bw
     let mstate = if s.music_on { "on" } else { "off" }
-    draw_mobile_button(fb, s.fb_w, x1, by, bw, bh, "[m] musique", mstate, m_on, s.music_on)
+    let ml1 = if en { "[m] music" } else { "[m] musique" }
+    draw_mobile_button(fb, s.fb_w, x1, by, bw, bh, ml1, mstate, m_on, s.music_on)
 
     s.hit_p0 = x2
     s.hit_p1 = x2 + bw
-    let pstate = if s.paused { "figé" } else { "en cours" }
+    let pstate = if en {
+        if s.paused { "paused" } else { "running" }
+    } else {
+        if s.paused { "figé" } else { "en cours" }
+    }
     draw_mobile_button(fb, s.fb_w, x2, by, bw, bh, "[p] pause", pstate, p_on, !s.paused)
 
-    s.hit_gh0 = x3
-    s.hit_gh1 = x3 + bw
-    draw_mobile_button(fb, s.fb_w, x3, by, bw, bh, "[gh]", "GitHub", false, true)
+    s.hit_lg0 = x3
+    s.hit_lg1 = x3 + bw
+    let lgl1 = if en { "[fr]" } else { "[en]" }
+    let lgl2 = if en { "français" } else { "English" }
+    draw_mobile_button(fb, s.fb_w, x3, by, bw, bh, lgl1, lgl2, false, true)
 
-    s.hit_dl0 = 0u64
-    s.hit_dl1 = 0u64
-    // Pas de bouton plein écran sur mobile.
+    s.hit_gh0 = x4
+    s.hit_gh1 = x4 + bw
+    draw_mobile_button(fb, s.fb_w, x4, by, bw, bh, "[gh]", "GitHub", false, true)
+
     s.hit_g0 = 0u64
     s.hit_g1 = 0u64
+    s.hit_dl0 = 0u64
+    s.hit_dl1 = 0u64
     let _ = fb
 }
 
@@ -1771,6 +1813,8 @@ pub fn c_key(h: u64, cp: u32) -> u32 {
         s.dl_open = false
     } else if cp == 102u32 {
         if !s.dl_open { s.take_burst() }
+    } else if cp == 108u32 || cp == 76u32 {
+        s.toggle_lang()
     } else if cp == 109u32 {
         s.toggle_music()
     } else if cp == 112u32 || cp == 32u32 {
@@ -1813,6 +1857,8 @@ pub fn c_click(h: u64, x: u32, y: u32) -> u32 {
             s.toggle_music()
         } else if lower && px >= s.hit_p0 && px < s.hit_p1 && s.hit_p1 > s.hit_p0 {
             s.toggle_pause()
+        } else if lower && px >= s.hit_lg0 && px < s.hit_lg1 && s.hit_lg1 > s.hit_lg0 {
+            s.toggle_lang()
         } else if lower && px >= s.hit_dl0 && px < s.hit_dl1 && s.hit_dl1 > s.hit_dl0 {
             s.toggle_downloads()
         } else if lower && px >= s.hit_gh0 && px < s.hit_gh1 && s.hit_gh1 > s.hit_gh0 {
@@ -1871,6 +1917,8 @@ pub fn c_hover(h: u64, x: u32, y: u32) -> u32 {
                 r = 2u32
             } else if lower && px >= s.hit_p0 && px < s.hit_p1 && s.hit_p1 > s.hit_p0 {
                 r = 3u32
+            } else if lower && px >= s.hit_lg0 && px < s.hit_lg1 && s.hit_lg1 > s.hit_lg0 {
+                r = 8u32
             } else if lower && px >= s.hit_dl0 && px < s.hit_dl1 && s.hit_dl1 > s.hit_dl0 {
                 r = 6u32
             } else if lower && px >= s.hit_gh0 && px < s.hit_gh1 && s.hit_gh1 > s.hit_gh0 {
