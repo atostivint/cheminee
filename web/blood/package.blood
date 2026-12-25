@@ -1,0 +1,10 @@
+Package {
+    name: "cheminee"
+    version: "0.1.0"
+    entry: "cheminee.main"
+    src: "."
+    ffi: Ffi {
+        symbols: ["p_*", "blood_alloc", "blood_free"]
+        common: Link { ld_flags: ["--export-memory", "--allow-undefined"] }
+    }
+}

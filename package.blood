@@ -1,0 +1,14 @@
+Package {
+    name: "cheminee"
+    version: "0.1.0"
+    entry: "cheminee.main"
+    ffi: Ffi {
+        symbols: [
+            "GetStdHandle", "GetConsoleMode", "SetConsoleMode", "GetConsoleCP", "SetConsoleCP",
+            "GetConsoleOutputCP", "SetConsoleOutputCP", "GetConsoleScreenBufferInfo",
+            "GetNumberOfConsoleInputEvents", "ReadConsoleInputW", "FlushConsoleInputBuffer",
+            "PlaySoundA"
+        ]
+        windows: Link { libs: ["winmm"] }
+    }
+}

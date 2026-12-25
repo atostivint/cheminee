@@ -1,0 +1,345 @@
+namespace midi
+
+// ---------------------------------------------------------------------------
+// Lecteur Standard MIDI File (SMF) en Blood pur : format 0 ou 1, PPQN,
+// running status, métas (tempo, titre), note on/off, plusieurs pistes.
+// ---------------------------------------------------------------------------
+
+pub struct MidiError {
+    pub msg: str
+}
+
+@derive(Copy)
+pub struct NoteEvent {
+    pub start: f64,
+    pub dur: f64,
+    pub midi: u16,
+    pub voice: u8,
+    pub vel: u8
+}
+
+pub struct Song {
+    pub title: str,
+    pub events: Vec<NoteEvent>,
+    pub duration: f64
+}
+
+@derive(Copy)
+struct ActiveNote {
+    track: u32,
+    channel: u8,
+    midi: u8,
+    start: u64,
+    vel: u8
+}
+
+@derive(Copy)
+struct RawNote {
+    track: u32,
+    channel: u8,
+    midi: u8,
+    start: u64,
+    end: u64,
+    vel: u8
+}
+
+@derive(Copy)
+struct PartStat {
+    track: u32,
+    channel: u8,
+    count: u64,
+    sum_pitch: u64
+}
+
+fn be16(b: [u8], off: u64) -> u64 {
+    (b[off].to_u64() << 8u64) | b[off + 1u64].to_u64()
+}
+
+fn be32(b: [u8], off: u64) -> u64 {
+    (b[off].to_u64() << 24u64) | (b[off + 1u64].to_u64() << 16u64) | (b[off + 2u64].to_u64() << 8u64) | b[off + 3u64].to_u64()
+}
+
+fn read_var(b: [u8], pos0: u64, limit: u64) -> (u64, u64) fails { MidiError } {
+    let pos = pos0
+    let value = 0u64
+    let count = 0u64
+    while count < 4u64 {
+        if pos >= limit { fail MidiError { msg: "variable-length quantity truncated" } }
+        let byte = b[pos].to_u64()
+        pos += 1u64
+        value = (value << 7u64) | (byte & 127u64)
+        if (byte & 128u64) == 0u64 { return (value, pos) }
+        count += 1u64
+    }
+    fail MidiError { msg: "variable-length quantity too long" }
+}
+
+fn ticks_to_seconds(tick: u64, division: u64, tempo_ticks: Vec<u64>, tempo_us: Vec<u64>) -> f64 {
+    let sec = 0.0
+    let prev_tick = 0u64
+    let tempo = 500000u64
+    let div_f = division.to_f64()
+    for i in 0..tempo_ticks.len() {
+        let et = tempo_ticks[i]
+        if et > tick { break }
+        sec += ((et - prev_tick).to_f64() / div_f) * (tempo.to_f64() / 1_000_000.0)
+        prev_tick = et
+        tempo = tempo_us[i]
+    }
+    sec += ((tick - prev_tick).to_f64() / div_f) * (tempo.to_f64() / 1_000_000.0)
+    sec
+}
+
+fn part_index(parts: Vec<PartStat>, track: u32, channel: u8) -> Option<u64> {
+    for i in 0..parts.len() {
+        if parts[i].track == track && parts[i].channel == channel { return .Some(i) }
+    }
+    .None
+}
+
+pub fn parse_song(bytes: [u8], fallback_title: str) -> Song fails { MidiError } {
+    let n = bytes.len()
+    if n < 14u64 { fail MidiError { msg: "file too short for a MIDI header" } }
+    if !(bytes[0] == 'M' && bytes[1] == 'T' && bytes[2] == 'h' && bytes[3] == 'd') {
+        fail MidiError { msg: "missing MThd header" }
+    }
+    let header_len = be32(bytes, 4u64)
+    if header_len < 6u64 || 8u64 + header_len > n { fail MidiError { msg: "invalid MThd length" } }
+    let ntracks = be16(bytes, 10u64)
+    let division_raw = be16(bytes, 12u64)
+    if (division_raw & 32768u64) != 0u64 {
+        fail MidiError { msg: "SMPTE time division is not supported (PPQN required)" }
+    }
+    let division = division_raw & 32767u64
+    if division == 0u64 { fail MidiError { msg: "division is zero" } }
+
+    let raw_notes: Vec<RawNote> = []
+    let active: Vec<ActiveNote> = []
+    let tempo_ticks: Vec<u64> = []
+    let tempo_us: Vec<u64> = []
+    let title_bytes = std.bytes.Bytes.new()
+    let mut_pos = 8u64 + header_len
+    let tracks_done = 0u64
+    let max_tick = 0u64
+
+    while tracks_done < ntracks && mut_pos + 8u64 <= n {
+        let chunk_id0 = bytes[mut_pos]
+        let chunk_id1 = bytes[mut_pos + 1u64]
+        let chunk_id2 = bytes[mut_pos + 2u64]
+        let chunk_id3 = bytes[mut_pos + 3u64]
+        let chunk_len = be32(bytes, mut_pos + 4u64)
+        let body_start = mut_pos + 8u64
+        if body_start + chunk_len > n { fail MidiError { msg: "track chunk extends past end of file" } }
+        mut_pos = body_start
+        if !(chunk_id0 == 'M' && chunk_id1 == 'T' && chunk_id2 == 'r' && chunk_id3 == 'k') {
+            mut_pos += chunk_len
+            continue
+        }
+        let track_end = body_start + chunk_len
+        let track_id = tracks_done.to_u32()
+        let tick = 0u64
+        let last_status = 0u64
+        while mut_pos < track_end {
+            let vr = read_var(bytes, mut_pos, track_end)?
+            let delta = vr.0
+            mut_pos = vr.1
+            tick += delta
+            if mut_pos >= track_end { break }
+            let first = bytes[mut_pos].to_u64()
+            let status = 0u64
+            if first >= 128u64 {
+                status = first
+                mut_pos += 1u64
+                if status < 240u64 {
+                    last_status = status
+                } else {
+                    last_status = 0u64
+                }
+            } else {
+                if last_status == 0u64 { fail MidiError { msg: "running status byte without status" } }
+                status = last_status
+            }
+
+            if status == 255u64 {
+                // Meta event
+                if mut_pos >= track_end { fail MidiError { msg: "truncated meta event" } }
+                let mtype = bytes[mut_pos].to_u64()
+                mut_pos += 1u64
+                let lr = read_var(bytes, mut_pos, track_end)?
+                let mlen = lr.0
+                mut_pos = lr.1
+                if mut_pos + mlen > track_end { fail MidiError { msg: "meta event data truncated" } }
+                if mtype == 81u64 && mlen >= 3u64 {
+                    let us = (bytes[mut_pos].to_u64() << 16u64) | (bytes[mut_pos + 1u64].to_u64() << 8u64) | bytes[mut_pos + 2u64].to_u64()
+                    if us > 0u64 {
+                        tempo_ticks.push(tick)
+                        tempo_us.push(us)
+                    }
+                } else if mtype == 3u64 && title_bytes.is_empty() {
+                    for k in 0..mlen {
+                        let ch = bytes[mut_pos + k]
+                        if ch >= 32u8 && ch < 127u8 { title_bytes.push_byte(ch) }
+                    }
+                }
+                mut_pos += mlen
+                if mtype == 47u64 { break }
+            } else if status == 240u64 || status == 247u64 {
+                let lr = read_var(bytes, mut_pos, track_end)?
+                mut_pos = lr.1 + lr.0
+                if mut_pos > track_end { fail MidiError { msg: "sysex event data truncated" } }
+            } else {
+                let kind = status & 240u64
+                let channel = (status & 15u64).to_u8()
+                let need: u64 = if kind == 192u64 || kind == 208u64 { 1u64 } else { 2u64 }
+                if mut_pos + need > track_end { fail MidiError { msg: "channel message truncated" } }
+                let d1 = bytes[mut_pos].to_u64()
+                let d2: u64 = if need == 2u64 { bytes[mut_pos + 1u64].to_u64() } else { 0u64 }
+                mut_pos += need
+                let is_on = kind == 144u64 && d2 > 0u64
+                let is_off = kind == 128u64 || (kind == 144u64 && d2 == 0u64)
+                if is_on {
+                    if channel != 9u8 {
+                        active.push(ActiveNote {
+                            track: track_id, channel: channel, midi: d1.to_u8(),
+                            start: tick, vel: d2.to_u8()
+                        })
+                    }
+                } else if is_off {
+                    // Retrouve la note active correspondante (recherche depuis la fin).
+                    let found: Option<u64> = .None
+                    let ai = active.len()
+                    while ai > 0u64 {
+                        ai -= 1u64
+                        let an = active[ai]
+                        if an.track == track_id && an.channel == channel && an.midi == d1.to_u8() {
+                            found = .Some(ai)
+                            break
+                        }
+                    }
+                    if found is .Some(fi) {
+                        let an = active[fi]
+                        let last_an = active[active.len() - 1u64]
+                        active[fi] = last_an
+                        let _ = active.try_pop()
+                        raw_notes.push(RawNote {
+                            track: an.track, channel: an.channel, midi: an.midi,
+                            start: an.start, end: tick, vel: an.vel
+                        })
+                    }
+                }
+            }
+        }
+        if tick > max_tick { max_tick = tick }
+        mut_pos = track_end
+        tracks_done += 1u64
+    }
+    if raw_notes.len() == 0u64 { fail MidiError { msg: "no notes found in MIDI file" } }
+
+    // Notes restées ouvertes (fichier un peu bancal) : on les referme à la fin.
+    for an in active {
+        raw_notes.push(RawNote {
+            track: an.track, channel: an.channel, midi: an.midi,
+            start: an.start, end: max_tick, vel: an.vel
+        })
+    }
+
+    // Horloge : trie les événements de tempo par tick (tri par insertion).
+    let i_t = 1u64
+    while i_t < tempo_ticks.len() {
+        let kt = tempo_ticks[i_t]
+        let ku = tempo_us[i_t]
+        let j = i_t
+        while j > 0u64 && tempo_ticks[j - 1u64] > kt {
+            tempo_ticks[j] = tempo_ticks[j - 1u64]
+            tempo_us[j] = tempo_us[j - 1u64]
+            j -= 1u64
+        }
+        tempo_ticks[j] = kt
+        tempo_us[j] = ku
+        i_t += 1u64
+    }
+    if tempo_ticks.len() == 0u64 {
+        tempo_ticks.push(0u64)
+        tempo_us.push(500000u64)
+    }
+
+    // Statistiques par piste/canal pour choisir mélodie, basse et nappes.
+    let parts: Vec<PartStat> = []
+    for rn in raw_notes {
+        let pi = part_index(parts, rn.track, rn.channel)
+        if pi is .Some(idx) {
+            parts[idx].count += 1u64
+            parts[idx].sum_pitch += rn.midi.to_u64()
+        } else {
+            parts.push(PartStat { track: rn.track, channel: rn.channel, count: 1u64, sum_pitch: rn.midi.to_u64() })
+        }
+    }
+    let max_count = 0u64
+    for p in parts { if p.count > max_count { max_count = p.count } }
+    let threshold = if max_count >= 4u64 { max_count / 2u64 } else { 1u64 }
+
+    let lead_idx: Option<u64> = .None
+    let lead_avg = -1.0
+    for i in 0..parts.len() {
+        let p = parts[i]
+        if p.count >= threshold {
+            let avg = p.sum_pitch.to_f64() / p.count.to_f64()
+            if avg > lead_avg {
+                lead_avg = avg
+                lead_idx = .Some(i)
+            }
+        }
+    }
+    let bass_idx: Option<u64> = .None
+    let bass_avg = 999.0
+    for i in 0..parts.len() {
+        let p = parts[i]
+        if p.count >= threshold {
+            let avg = p.sum_pitch.to_f64() / p.count.to_f64()
+            if avg < bass_avg {
+                bass_avg = avg
+                bass_idx = .Some(i)
+            }
+        }
+    }
+    // Une seule piste : tout est mélodie (les accords sont déjà dans la piste).
+    if parts.len() == 1u64 {
+        bass_idx = .None
+        lead_idx = .Some(0u64)
+    } else if lead_idx is .Some(li) && bass_idx is .Some(bi) && li == bi {
+        bass_idx = .None
+    }
+
+    let events: Vec<NoteEvent> = []
+    let max_end_sec = 0.0
+    for rn in raw_notes {
+        if rn.end <= rn.start { continue }
+        let pi = part_index(parts, rn.track, rn.channel)
+        if pi is .None { continue }
+        let voice: u8 = if parts.len() == 1u64 {
+            0u8
+        } else {
+            let chosen_lead = lead_idx ?? 0u64
+            let idx = pi ?? 0u64
+            if idx == chosen_lead {
+                0u8
+            } else if bass_idx is .Some(bi) && idx == bi {
+                1u8
+            } else {
+                2u8
+            }
+        }
+        let start_s = ticks_to_seconds(rn.start, division, tempo_ticks, tempo_us)
+        let end_s = ticks_to_seconds(rn.end, division, tempo_ticks, tempo_us)
+        let dur = end_s - start_s
+        if dur <= 0.0 { continue }
+        if end_s > max_end_sec { max_end_sec = end_s }
+        events.push(NoteEvent {
+            start: start_s, dur: dur, midi: rn.midi.to_u16(), voice: voice, vel: rn.vel
+        })
+    }
+    let fallback_title_clean = fallback_title
+    let title = try { title_bytes.to_str()? } catch { std.Malformed { .. } => fallback_title_clean.clone() }
+    let final_title = if title.len() == 0u64 { fallback_title_clean.clone() } else { title }
+    Song { title: final_title, events: events, duration: max_end_sec }
+}

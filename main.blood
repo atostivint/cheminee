@@ -1,0 +1,2123 @@
+namespace cheminee
+
+// ===========================================================================
+// cheminee — un flux de logs d'erreur realistes qui se consume lentement.
+// Les lignes montent, rougissent, se corrompent, puis deviennent du charbon.
+// La musique « Douce Nuit » et les craquements de feu sont synthetises.
+// ===========================================================================
+
+extern service WinTerm {
+    @target(os: "windows")
+    fn get_std_handle(std_id: i32) -> u64 = "GetStdHandle";
+    @target(os: "windows")
+    fn get_console_mode(handle: u64, mut mode: u32) -> i32 = "GetConsoleMode";
+    @target(os: "windows")
+    fn set_console_mode(handle: u64, mode: u32) -> i32 = "SetConsoleMode";
+    @target(os: "windows")
+    fn get_console_cp() -> u32 = "GetConsoleCP";
+    @target(os: "windows")
+    fn set_console_cp(cp: u32) -> i32 = "SetConsoleCP";
+    @target(os: "windows")
+    fn get_console_output_cp() -> u32 = "GetConsoleOutputCP";
+    @target(os: "windows")
+    fn set_console_output_cp(cp: u32) -> i32 = "SetConsoleOutputCP";
+    @target(os: "windows")
+    fn get_console_screen_buffer_info(handle: u64, mut info: std.sys.WinConsoleScreenBufferInfo) -> i32 = "GetConsoleScreenBufferInfo";
+    @target(os: "windows")
+    fn get_number_of_console_input_events(handle: u64, mut count: u32) -> i32 = "GetNumberOfConsoleInputEvents";
+    @target(os: "windows")
+    fn read_console_input_w(handle: u64, mut buf: WinInputBatch, len: u32, mut read: u32) -> i32 = "ReadConsoleInputW";
+    @target(os: "windows")
+    fn flush_console_input_buffer(handle: u64) -> i32 = "FlushConsoleInputBuffer";
+}
+
+extern service WinAudio {
+    fn play_sound_a(sound: Option<std.ffi.CStr>, module: u64, flags: u32) -> i32 = "PlaySoundA";
+}
+
+@repr(C)
+struct WinInputBatch {
+    items: [std.sys.WinInputRecord; 32]
+}
+
+fn input_zero() -> std.sys.WinInputRecord {
+    std.sys.WinInputRecord {
+        event_type: 0u16, pad: 0u16, d0: 0u32, d1: 0u32, d2: 0u32, d3: 0u32
+    }
+}
+
+fn csbi_zero() -> std.sys.WinConsoleScreenBufferInfo {
+    std.sys.WinConsoleScreenBufferInfo {
+        size_x: 0i16, size_y: 0i16, cur_x: 0i16, cur_y: 0i16, attrs: 0u16,
+        win_left: 0i16, win_top: 0i16, win_right: 0i16, win_bottom: 0i16,
+        max_x: 0i16, max_y: 0i16
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Sortie texte
+// ---------------------------------------------------------------------------
+
+fn write_text(text: str) -> bool needs { std.sys.Stdio } {
+    try { std.sys.Stdio.write_out(text)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+fn write_bytes(bytes: [u8]) -> bool needs { std.sys.Stdio } {
+    try { std.sys.Stdio.write_out(bytes)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+// ---------------------------------------------------------------------------
+// Console Windows : mode brut, taille, clavier
+// ---------------------------------------------------------------------------
+
+const STD_INPUT: i32 = -10i32
+const STD_OUTPUT: i32 = -11i32
+
+fn query_console_size() -> (u64, u64) needs { WinTerm } {
+    let h_out = WinTerm.get_std_handle(STD_OUTPUT)
+    let info = csbi_zero()
+    if h_out == 0u64 || WinTerm.get_console_screen_buffer_info(h_out, mut info) == 0i32 {
+        return (120u64, 36u64)
+    }
+    let ci = info.win_right.to_i32() - info.win_left.to_i32() + 1i32
+    let ri = info.win_bottom.to_i32() - info.win_top.to_i32() + 1i32
+    let cols: u64 = if ci <= 0i32 { 120u64 } else if ci < 20i32 { 20u64 } else if ci > 240i32 { 240u64 } else { ci.to_u64() }
+    let rows: u64 = if ri <= 0i32 { 36u64 } else if ri < 12i32 { 12u64 } else if ri > 72i32 { 72u64 } else { ri.to_u64() }
+    (cols, rows)
+}
+
+@derive(Copy)
+struct TermSession {
+    in_handle: u64,
+    out_handle: u64,
+    orig_in_mode: u32,
+    orig_out_mode: u32,
+    orig_in_cp: u32,
+    orig_out_cp: u32,
+    interactive: bool,
+    cols: u64,
+    rows: u64
+}
+
+fn TermSession.open() -> TermSession needs { WinTerm, std.sys.Stdio } {
+    let h_in = WinTerm.get_std_handle(STD_INPUT)
+    let h_out = WinTerm.get_std_handle(STD_OUTPUT)
+    let in_mode: u32 = 0u32
+    let out_mode: u32 = 0u32
+    let in_ok = h_in != 0u64 && WinTerm.get_console_mode(h_in, mut in_mode) != 0i32
+    let out_ok = h_out != 0u64 && WinTerm.get_console_mode(h_out, mut out_mode) != 0i32
+    let in_cp = WinTerm.get_console_cp()
+    let out_cp = WinTerm.get_console_output_cp()
+    let s = TermSession {
+        in_handle: h_in,
+        out_handle: h_out,
+        orig_in_mode: in_mode,
+        orig_out_mode: out_mode,
+        orig_in_cp: in_cp,
+        orig_out_cp: out_cp,
+        interactive: in_ok && out_ok,
+        cols: 120u64,
+        rows: 36u64
+    }
+    if !s.interactive { return s }
+    // Entrée brute : pas de ligne, pas d'écho, pas de QuickEdit, Ctrl+C arrive comme une touche.
+    let clear: u32 = 1u32 | 2u32 | 4u32 | 64u32
+    let raw_in: u32 = (in_mode & (~clear)) | 128u32 | 8u32
+    let raw_out: u32 = out_mode | 1u32 | 4u32 | 8u32
+    let _ = WinTerm.set_console_mode(h_in, raw_in)
+    let _ = WinTerm.set_console_mode(h_out, raw_out)
+    let _ = WinTerm.set_console_cp(65001u32)
+    let _ = WinTerm.set_console_output_cp(65001u32)
+    let _ = write_text("\x1b[?1049h\x1b[?25l\x1b[2J\x1b[H\x1b[0m")
+    let (c, r) = query_console_size()
+    s.cols = c
+    s.rows = r
+    s
+}
+
+fn TermSession.leave_alt(mut s: TermSession) needs { std.sys.Stdio } {
+    if s.interactive {
+        let _ = write_text("\x1b[0m\x1b[?25h\x1b[?1049l")
+    }
+}
+
+fn TermSession.restore(mut s: TermSession) needs { WinTerm } {
+    if !s.interactive { return }
+    let _ = WinTerm.set_console_mode(s.in_handle, s.orig_in_mode)
+    let _ = WinTerm.set_console_mode(s.out_handle, s.orig_out_mode)
+    let _ = WinTerm.set_console_cp(s.orig_in_cp)
+    let _ = WinTerm.set_console_output_cp(s.orig_out_cp)
+}
+
+fn poll_key(in_handle: u64) -> u32 needs { WinTerm } {
+    if in_handle == 0u64 { return 0u32 }
+    let count: u32 = 0u32
+    if WinTerm.get_number_of_console_input_events(in_handle, mut count) == 0i32 || count == 0u32 {
+        return 0u32
+    }
+    let batch = WinInputBatch { items: [input_zero(); 32] }
+    let read: u32 = 0u32
+    let want: u32 = if count > 32u32 { 32u32 } else { count }
+    if WinTerm.read_console_input_w(in_handle, mut batch, want, mut read) == 0i32 {
+        return 0u32
+    }
+    let found: u32 = 0u32
+    for i in 0..read.to_u64() {
+        let rec = batch.items[i]
+        if rec.event_type == 1u16 && (rec.d0 & 1u32) != 0u32 && found == 0u32 {
+            let ch: u32 = (rec.d2 >> 16u32) & 65535u32
+            if ch != 0u32 { found = ch }
+        }
+    }
+    found
+}
+
+
+// ---------------------------------------------------------------------------
+// Couleurs, texte, maths et hasard
+// ---------------------------------------------------------------------------
+
+const PI: f64 = 3.141592653589793
+const TAU: f64 = 6.283185307179586
+
+fn rgb(r: u32, g: u32, b: u32) -> u32 {
+    ((r & 255u32) << 16u32) | ((g & 255u32) << 8u32) | (b & 255u32)
+}
+
+fn c_red(c: u32) -> u32 { (c >> 16u32) & 255u32 }
+fn c_green(c: u32) -> u32 { (c >> 8u32) & 255u32 }
+fn c_blue(c: u32) -> u32 { c & 255u32 }
+
+fn lerp_color(a: u32, b: u32, t: f64) -> u32 {
+    let k = std.num.clamp(t, 0.0, 1.0)
+    let ar = c_red(a).to_f64()
+    let ag = c_green(a).to_f64()
+    let ab = c_blue(a).to_f64()
+    let br = c_red(b).to_f64()
+    let bg = c_green(b).to_f64()
+    let bb = c_blue(b).to_f64()
+    let r = std.f64.round(ar + (br - ar) * k).to_u32()
+    let g = std.f64.round(ag + (bg - ag) * k).to_u32()
+    let bl = std.f64.round(ab + (bb - ab) * k).to_u32()
+    rgb(r, g, bl)
+}
+
+fn white_mix(c: u32, t: f64) -> u32 {
+    lerp_color(c, 0xFFFFFFu32, t)
+}
+
+@overflow(wrap)
+fn mix64(z: u64) -> u64 {
+    let x = z
+    x = (x ^ (x >> 30u64)) * 0xBF58476D1CE4E5B9u64
+    x = (x ^ (x >> 27u64)) * 0x94D049BB133111EBu64
+    x ^ (x >> 31u64)
+}
+
+fn hash3(x: u64, y: u64, seed: u64) -> u64 {
+    mix64(mix64(x ^ (y << 32u64) ^ seed))
+}
+
+fn push_utf8(mut out: std.bytes.Bytes, cp: u32) {
+    if cp < 128u32 {
+        out.push_byte(cp.to_u8())
+    } else if cp < 2048u32 {
+        out.push_byte((192u32 | (cp >> 6u32)).to_u8())
+        out.push_byte((128u32 | (cp & 63u32)).to_u8())
+    } else if cp < 65536u32 {
+        out.push_byte((224u32 | (cp >> 12u32)).to_u8())
+        out.push_byte((128u32 | ((cp >> 6u32) & 63u32)).to_u8())
+        out.push_byte((128u32 | (cp & 63u32)).to_u8())
+    } else {
+        out.push_byte((240u32 | (cp >> 18u32)).to_u8())
+        out.push_byte((128u32 | ((cp >> 12u32) & 63u32)).to_u8())
+        out.push_byte((128u32 | ((cp >> 6u32) & 63u32)).to_u8())
+        out.push_byte((128u32 | (cp & 63u32)).to_u8())
+    }
+}
+
+fn two_digits(mut s: str, n: u64) {
+    if n < 10u64 { s.push("0") }
+    s.push_u64(n)
+}
+
+fn fmt_clock(base_sec: u64, elapsed: f64) -> str {
+    let add = std.f64.round(elapsed).to_i64()
+    let raw = base_sec.to_i64() + add
+    let off = 86400i64
+    let wrapped = ((raw % off) + off) % off
+    let total = wrapped.to_u64()
+    let h = total / 3600u64
+    let m = (total / 60u64) % 60u64
+    let sec = total % 60u64
+    let out = ""
+    two_digits(mut out, h)
+    out.push(":")
+    two_digits(mut out, m)
+    out.push(":")
+    two_digits(mut out, sec)
+    out
+}
+
+fn fmt_errors(n: u64) -> str {
+    let raw = ""
+    raw.push_u64(n)
+    let out = ""
+    for i in 0..raw.len() {
+        if i > 0u64 && (raw.len() - i) % 3u64 == 0u64 { out.push(",") }
+        out.push(raw[i..i + 1u64])
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Musique : « Douce Nuit » synthétisée en WAV (boîte à musique + craquements), jouée par
+// PlaySoundA en boucle. Aucun fichier externe n'est nécessaire.
+// ---------------------------------------------------------------------------
+
+const AUDIO_RATE: u64 = 22050u64
+fn midi_to_hz(midi: u16) -> f64 {
+    440.0 * std.f64.pow(2.0, (midi.to_f64() - 69.0) / 12.0)
+}
+
+fn push_i16_le(mut b: std.bytes.Bytes, v: i32) {
+    let u = if v < 0i32 { v + 65536i32 } else { v }
+    b.push_u16_le(u.to_u16())
+}
+
+fn file_stem(path: str) -> str {
+    let start = 0u64
+    for i in 0..path.len() {
+        let c = path.byte(i)
+        if c == 92u8 || c == 47u8 { start = i + 1u64 }
+    }
+    let end = path.len()
+    for i in start..path.len() {
+        if path.byte(i) == 46u8 { end = i }
+    }
+    let out = ""
+    if end > start { out.push(path[start..end]) }
+    out
+}
+
+fn known_title(stem: str) -> str {
+    if stem == "01-silent-night" { return "Silent Night" }
+    if stem == "02-jingle-bells" { return "Jingle Bells" }
+    if stem == "03-deck-the-halls" { return "Deck the Halls" }
+    if stem == "04-we-wish-you" { return "We Wish You a Merry Christmas" }
+    if stem == "05-o-christmas-tree" { return "O Christmas Tree" }
+    if stem == "06-joy-to-the-world" { return "Joy to the World" }
+    ""
+}
+
+fn list_music_dir(dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } {
+    try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => [] }
+}
+
+fn load_song_file(path: str) -> Option<midi.Song> needs { std.sys.Fs } {
+    let stem = file_stem(path)
+    let title = known_title(stem)
+    let fallback = if title.len() > 0u64 { title.clone() } else { stem.clone() }
+    let bytes = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return .None }
+    let song = try { midi.parse_song(bytes, fallback)? } catch { midi.MidiError { .. } => return .None }
+    if title.len() > 0u64 { song.title = title }
+    .Some(song)
+}
+
+fn load_playlist(cfg: Config) -> Vec<midi.Song> needs { std.sys.Fs } {
+    let songs: Vec<midi.Song> = []
+    if cfg.midi_path.len() > 0u64 {
+        let opt = load_song_file(cfg.midi_path)
+        if opt is .Some(song) { songs.push(move song) }
+        return songs
+    }
+    let entries = list_music_dir(cfg.music_dir)
+    let names: Vec<str> = []
+    for e in entries {
+        if !e.hidden && (e.name.ends_with(".mid") || e.name.ends_with(".midi")) {
+            names.push(e.name.clone())
+        }
+    }
+    names.sort()
+    for name in names {
+        let path = std.path.join(cfg.music_dir, name)
+        let opt = load_song_file(path)
+        if opt is .Some(song) { songs.push(move song) }
+    }
+    songs
+}
+
+const SONG_GAP: f64 = 1.25
+const FINAL_TAIL: f64 = 0.9
+
+fn playlist_total(songs: Vec<midi.Song>) -> f64 {
+    let t = 0.0
+    for s in songs {
+        t += s.duration + SONG_GAP
+    }
+    t + FINAL_TAIL
+}
+
+// Synthèse de la playlist MIDI : chaque NoteEvent (start, dur, midi, voice, vel)
+// est émulé ici — boîte à musique pour la mélodie, basse douce, nappe d'accords,
+// et craquements de feu aléatoires tout du long.
+fn build_playlist_wav(songs: Vec<midi.Song>) -> Vec<u8> {
+    let rate = AUDIO_RATE
+    let rate_f = rate.to_f64()
+    let total_s = playlist_total(songs)
+    let total: u64 = std.f64.round(total_s * rate_f).to_u64()
+    let mix = Vec.filled<f32>(total, 0.0f32)
+    let cursor = 0.0
+    for song in songs {
+        let ne = song.events.len()
+        for ei in 0..ne {
+            let ev = song.events[ei]
+            let freq = midi_to_hz(ev.midi)
+            let start_i: u64 = std.f64.round((cursor + ev.start) * rate_f).to_u64()
+            if start_i >= total { continue }
+            let vel_gain = 0.55 + 0.45 * (ev.vel.to_f64() / 127.0)
+            if ev.voice == 0u8 {
+                // Mélodie : boîte à musique, harmoniques de clochette.
+                let tail = 0.16
+                let count: u64 = std.f64.round((ev.dur + tail) * rate_f).to_u64()
+                for k in 0..count {
+                    if start_i + k < total {
+                        let t = k.to_f64() / rate_f
+                        let attack = std.f64.min(t / 0.014, 1.0)
+                        let rel = std.num.clamp((ev.dur + tail - t) / tail, 0.0, 1.0)
+                        let decay = std.f64.exp(-t * 1.15)
+                        let env = attack * rel * (0.42 + 0.58 * decay)
+                        let w = TAU * freq * t
+                        let sc = std.f64.sin_cos(w)
+                        let sw = sc.0
+                        let cw = sc.1
+                        let s2 = 2.0 * sw * cw
+                        let s3 = sw * (3.0 - 4.0 * sw * sw)
+                        let lead = (sw + 0.28 * s2 + 0.09 * s3) * 0.150
+                        let sparkle = s2 * std.f64.exp(-t * 4.5) * 0.040
+                        let low = std.f64.sin(0.5 * w) * 0.048
+                        let s = (lead + sparkle + low) * env * vel_gain
+                        mix[start_i + k] = mix[start_i + k] + s.to_f32()
+                    }
+                }
+            } else if ev.voice == 1u8 {
+                // Basse : sinusoïde ronde.
+                let tail = 0.14
+                let count: u64 = std.f64.round((ev.dur + tail) * rate_f).to_u64()
+                for k in 0..count {
+                    if start_i + k < total {
+                        let t = k.to_f64() / rate_f
+                        let attack = std.f64.min(t / 0.022, 1.0)
+                        let rel = std.num.clamp((ev.dur + tail - t) / tail, 0.0, 1.0)
+                        let decay = std.f64.exp(-t * 1.5)
+                        let env = attack * rel * (0.50 + 0.50 * decay)
+                        let w = TAU * freq * t
+                        let sc = std.f64.sin_cos(w)
+                        let sw = sc.0
+                        let cw = sc.1
+                        let s2 = 2.0 * sw * cw
+                        let s = (sw + 0.22 * s2) * 0.080 * env * vel_gain
+                        mix[start_i + k] = mix[start_i + k] + s.to_f32()
+                    }
+                }
+            } else {
+                // Nappe / harmonie : attaque et relâchement lents, trémolo discret.
+                let tail = 0.34
+                let count: u64 = std.f64.round((ev.dur + tail) * rate_f).to_u64()
+                for k in 0..count {
+                    if start_i + k < total {
+                        let t = k.to_f64() / rate_f
+                        let attack = std.f64.min(t / 0.16, 1.0)
+                        let rel = std.num.clamp((ev.dur + tail - t) / tail, 0.0, 1.0)
+                        let trem = 0.84 + 0.16 * std.f64.sin(TAU * 0.34 * t)
+                        let env = attack * rel * trem
+                        let w = TAU * freq * t
+                        let sc = std.f64.sin_cos(w)
+                        let sw = sc.0
+                        let cw = sc.1
+                        let s2 = 2.0 * sw * cw
+                        let s = (sw + 0.16 * s2) * 0.018 * env * vel_gain
+                        mix[start_i + k] = mix[start_i + k] + s.to_f32()
+                    }
+                }
+            }
+        }
+        cursor += song.duration + SONG_GAP
+    }
+    // Craquements de cheminée : petites impulsions de bruit aigu, tout au long de la playlist.
+    let crng = std.rand.seeded(0xF1A6E2026u64)
+    let pops: u64 = std.f64.round(total_s * 8.5).to_u64()
+    let room = total - 4000u64
+    for ev in 0..pops {
+        let pos = crng.below(room)
+        let ln = 320u64 + crng.below(1400u64)
+        let gain = 0.016 + 0.045 * crng.unit()
+        for k in 0..ln {
+            let tt = k.to_f64() / ln.to_f64()
+            let env = (1.0 - tt) * (1.0 - tt)
+            let rv = crng.unit() * 2.0 - 1.0
+            let sign = if k % 2u64 == 0u64 { 1.0 } else { -1.0 }
+            let s = rv * sign * env * gain
+            mix[pos + k] = mix[pos + k] + s.to_f32()
+        }
+        if ev % 9u64 == 0u64 {
+            let plen = 900u64
+            for k in 0..plen {
+                if pos + k < total {
+                    let tt = k.to_f64() / plen.to_f64()
+                    let env = (1.0 - tt) * (1.0 - tt)
+                    let s = std.f64.sin(TAU * 130.0 * (k.to_f64() / rate_f)) * env * 0.032
+                    mix[pos + k] = mix[pos + k] + s.to_f32()
+                }
+            }
+        }
+    }
+    let data_bytes = total * 2u64
+    let out = std.bytes.Bytes.with_capacity(44u64 + data_bytes)
+    out.push_str("RIFF")
+    out.push_u32_le((36u64 + data_bytes).to_u32())
+    out.push_str("WAVEfmt ")
+    out.push_u32_le(16u32)
+    out.push_u16_le(1u16)
+    out.push_u16_le(1u16)
+    out.push_u32_le(rate.to_u32())
+    out.push_u32_le((rate * 2u64).to_u32())
+    out.push_u16_le(2u16)
+    out.push_u16_le(16u16)
+    out.push_str("data")
+    out.push_u32_le(data_bytes.to_u32())
+    for i in 0..total {
+        let v = std.num.clamp(mix[i].to_f64(), -1.0, 1.0)
+        let sample = std.f64.round(v * 32000.0).to_i32()
+        push_i16_le(mut out, sample)
+    }
+    out.into_vec()
+}
+
+struct Audio {
+    path: str,
+    ready: bool,
+    playing: bool
+}
+
+fn audio_prepare(cfg: Config) -> Audio needs { std.sys.Env, std.sys.Fs } {
+    let songs = load_playlist(cfg)
+    if songs.len() == 0u64 {
+        return Audio { path: "", ready: false, playing: false }
+    }
+    let dir = std.sys.Env.var("TEMP") ?? "."
+    let path = std.path.join(dir, "cheminee-carols.wav")
+    let wav = build_playlist_wav(songs)
+    let ok = try { std.sys.Fs.write(path, wav)?; true } catch { std.sys.IoError { .. } => false }
+    Audio { path: path, ready: ok, playing: false }
+}
+
+fn audio_start(mut a: Audio) -> bool needs { WinAudio, std.mem.Arena } {
+    if !a.ready { return false }
+    let c = try { std.ffi.CStr.from_str(a.path)? } catch { std.Malformed { .. } => return false }
+    // SND_ASYNC | SND_NODEFAULT | SND_LOOP | SND_FILENAME
+    let r = WinAudio.play_sound_a(.Some(c), 0u64, 0x0002000Bu32)
+    if r != 0i32 { a.playing = true }
+    r != 0i32
+}
+
+fn audio_stop(mut a: Audio) needs { WinAudio } {
+    if a.playing {
+        let _ = WinAudio.play_sound_a(.None, 0u64, 0u32)
+        a.playing = false
+    }
+}
+
+
+
+
+// ---------------------------------------------------------------------------
+// Génération de logs réalistes, en anglais uniquement
+// ---------------------------------------------------------------------------
+
+@derive(Copy)
+struct Cell {
+    ch: u32,
+    fg: u32,
+    bg: u32,
+    bold: bool
+}
+
+@derive(Copy)
+struct Glitch {
+    row: u64,
+    x: u64,
+    len: u64,
+    age: f64,
+    life: f64,
+    seed: u64,
+    hot: bool
+}
+
+struct LogLine {
+    text: str,
+    chars: Vec<u32>,
+    base: Vec<u32>,
+    seed: u64,
+    born: f64,
+    written: u64,
+    length: u64
+}
+
+struct Sim {
+    cols: u64,
+    rows: u64,
+    log_rows: u64,
+    rng: std.rand.Rng,
+    time: f64,
+    base_sec: u64,
+    clock_txt: str,
+    flash_key: u8,
+    flash_left: f64,
+    scroll_steps: u64,
+    gap_t: f64,
+    typing: bool,
+    active_speed: f64,
+    active_gap: f64,
+    event_mode: u8,
+    lines: Vec<LogLine>,
+    pending: Vec<PendingLine>,
+    glitches: Vec<Glitch>,
+    glitch_acc: f64,
+    error_count: u64,
+    paused: bool,
+    burst_left: f64,
+    next_burst: f64,
+    cells: Vec<Cell>,
+    frame_idx: u64
+}
+
+struct PendingLine {
+    text: str,
+    level: u8
+}
+
+fn pl(text: str, level: u8) -> PendingLine {
+    PendingLine { text: text.clone(), level: level }
+}
+
+fn Sim.queue_line(mut s: Sim, text: str, level: u8) {
+    s.pending.push(PendingLine { text: text.clone(), level: level })
+}
+
+fn rand_hex(mut rng: std.rand.Rng, n: u64) -> str {
+    let digits = "0123456789abcdef"
+    let out = ""
+    for _i in 0..n {
+        let k = rng.below(16u64)
+        out.push(digits[k..k + 1u64])
+    }
+    out
+}
+
+fn rand_ip(mut rng: std.rand.Rng) -> str {
+    let b = 32u64 + rng.below(96u64)
+    let c = rng.below(256u64)
+    let d = 1u64 + rng.below(253u64)
+    let out = "10."
+    out.push_u64(b)
+    out.push(".")
+    out.push_u64(c)
+    out.push(".")
+    out.push_u64(d)
+    out
+}
+
+fn iso_ts(base_sec: u64, elapsed: f64, ms: u64) -> str {
+    let out = "2026-12-25T"
+    out.push(fmt_clock(base_sec, elapsed))
+    out.push(".")
+    if ms < 100u64 { out.push("0") }
+    if ms < 10u64 { out.push("0") }
+    out.push_u64(ms)
+    out.push("Z")
+    out
+}
+
+fn sys_ts(base_sec: u64, elapsed: f64) -> str {
+    let out = "Dec 25 "
+    out.push(fmt_clock(base_sec, elapsed))
+    out
+}
+
+// Mode de livraison d'un incident :
+// 0 = ligne simple ; 1 = bloc (stack trace Java, panic Go, traceback Python… livrés d'un coup) ;
+// 2 = flux kernel (page fault, OOM, kernel panic… déroulés ligne par ligne, très vite).
+fn event_mode_for(kind: u64) -> u8 {
+    if kind == 9u64 || kind == 10u64 || kind == 11u64 || kind == 21u64 || kind == 25u64 || kind == 33u64 {
+        return 2u8
+    }
+    if kind == 3u64 || kind == 4u64 || kind == 5u64 || kind == 6u64 || kind == 7u64 || kind == 8u64
+        || kind == 12u64 || kind == 13u64 || kind == 17u64 || kind == 18u64 || kind == 19u64
+        || kind == 27u64 || kind == 28u64 || kind == 30u64 || kind == 31u64 {
+        return 1u8
+    }
+    0u8
+}
+
+// Un incident = une ligne d'entrée, parfois suivie de lignes de pile ou de contexte.
+fn Sim.gen_event(mut s: Sim, elapsed: f64) -> PendingLine {
+    let iso = iso_ts(s.base_sec, elapsed, s.rng.below(1000u64))
+    let sys = sys_ts(s.base_sec, elapsed)
+    let kind = s.rng.below(34u64)
+    s.event_mode = event_mode_for(kind)
+    match kind {
+        0u64 | 1u64 | 2u64 => {
+            let ip = rand_ip(mut s.rng)
+            let port = 30000u64 + s.rng.below(30000u64)
+            let tid = rand_hex(mut s.rng, 16u64)
+            let dur = 120u64 + s.rng.below(4800u64)
+            let first = if kind == 0u64 {
+                "$iso ERROR api-gateway-7c9f4b-x2k1 [http] upstream request failed: dial tcp $ip:$port: connect: connection refused (trace_id=$tid, duration_ms=$dur)"
+            } else if kind == 1u64 {
+                "$iso ERROR api-gateway-7c9f4b-x2k1 [http] upstream request failed: context deadline exceeded while reading response header (trace_id=$tid, duration_ms=$dur)"
+            } else {
+                "$iso CRITICAL api-gateway-7c9f4b-x2k1 [http] circuit breaker OPEN for upstream orders-api: too many consecutive 5xx responses (trace_id=$tid)"
+            }
+            pl(first, if kind == 2u64 { 3u8 } else { 0u8 })
+        }
+        3u64 | 4u64 => {
+            let addr = rand_hex(mut s.rng, 8u64)
+            let pc = rand_hex(mut s.rng, 6u64)
+            let first = "$iso FATAL order-worker-6b8f9d7c5d-r4x2z [recovery] panic: runtime error: invalid memory address or nil pointer dereference"
+            s.queue_line("goroutine 184 [running]:", 6u8)
+            s.queue_line("main.(*OrderWorker).process(0xc0002a4000, {0x1a2b3c, 0x24})", 6u8)
+            s.queue_line("        /srv/app/internal/orders/worker.go:218 +0x3f", 6u8)
+            s.queue_line("github.com/acme/orders/pkg/queue.(*Consumer).handle(0xc0001c2a80, {0x2f4b6c0, 0xc0003a6000})", 6u8)
+            s.queue_line("        /srv/app/internal/queue/consumer.go:97 +0x1c5", 6u8)
+            s.queue_line("created by github.com/acme/orders/pkg/queue.(*Consumer).Start in goroutine 1", 6u8)
+            s.queue_line("        /srv/app/internal/queue/consumer.go:54 +0x8a", 6u8)
+            if kind == 4u64 {
+                s.queue_line("fatal error: fault at addr=0x$addr pc=0x$pc", 6u8)
+            }
+            pl(first, 1u8)
+        }
+        5u64 | 6u64 => {
+            let req = 1000u64 + s.rng.below(9000u64)
+            let first = "$iso ERROR checkout-api-5f9c8b7d6-k2m9x [http-nio-8443-exec-12] Servlet.service() threw exception: java.lang.NullPointerException: Cannot invoke 'com.acme.checkout.Order.getId()' because 'order' is null"
+            s.queue_line("java.lang.NullPointerException: Cannot invoke 'com.acme.checkout.Order.getId()' because 'order' is null", 6u8)
+            s.queue_line("        at com.acme.checkout.service.OrderService.submit(OrderService.java:142)", 6u8)
+            s.queue_line("        at com.acme.checkout.web.CheckoutController.checkout(CheckoutController.java:87)", 6u8)
+            s.queue_line("        at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)", 6u8)
+            s.queue_line("        at org.springframework.web.servlet.DispatcherServlet.doDispatch(DispatcherServlet.java:1089)", 6u8)
+            s.queue_line("        at org.springframework.web.servlet.DispatcherServlet.doService(DispatcherServlet.java:979)", 6u8)
+            if kind == 6u64 {
+                s.queue_line("        at org.apache.catalina.core.ApplicationFilterChain.doFilter(ApplicationFilterChain.java:164)", 6u8)
+                s.queue_line("        at io.micrometer.core.instrument.binder.http.HttpRequestMetricsFilter.doFilterInternal(HttpRequestMetricsFilter.java:88)", 6u8)
+                s.queue_line("request_id=$req trace_id=", 6u8)
+            }
+            pl(first, 0u8)
+        }
+        7u64 | 8u64 => {
+            let timeout = 5u64 + s.rng.below(20u64)
+            let taskid = rand_hex(mut s.rng, 8u64)
+            let first = "$iso ERROR billing-worker-0 [celery.pool] Task billing.tasks.charge_card[$taskid] raised unexpected: TimeoutError('upstream payment provider did not respond within $timeout.0s')"
+            s.queue_line("Traceback (most recent call last):", 6u8)
+            s.queue_line("  File '/srv/app/billing/tasks.py', line 214, in charge_card", 6u8)
+            s.queue_line("    result = gateway.charge(order_id, amount_cents, idempotency_key=key)", 6u8)
+            s.queue_line("  File '/srv/app/billing/gateway.py', line 88, in charge", 6u8)
+            s.queue_line("    raise TimeoutError(f'upstream payment provider did not respond within {timeout}s')", 6u8)
+            s.queue_line("TimeoutError: upstream payment provider did not respond within $timeout.0s", 6u8)
+            if kind == 8u64 {
+                s.queue_line("2026-12-25 20:14:08,412 ERROR billing-worker-0 [celery.app.trace] Task billing.tasks.charge_card[$taskid] failed: TimeoutError()", 6u8)
+            }
+            pl(first, 0u8)
+        }
+        9u64 | 10u64 => {
+            let addr = rand_hex(mut s.rng, 12u64)
+            let rip = rand_hex(mut s.rng, 8u64)
+            let first = "$sys kernel: BUG: unable to handle page fault for address: ffff$addr"
+            s.queue_line("$sys kernel: #PF: supervisor read access in kernel mode", 6u8)
+            s.queue_line("$sys kernel: #PF: error_code(0x0000) - not-present page", 6u8)
+            s.queue_line("$sys kernel: PGD 0 P4D 0", 6u8)
+            s.queue_line("$sys kernel: RIP: 0010:ext4_filemap_fault+0x2f/0x50 Code: 48 8b 47 20 48 85 c0 74 1a <48> 8b 40 18", 6u8)
+            if kind == 10u64 {
+                s.queue_line("$sys kernel: general protection fault, probably for non-canonical address 0x$addr: 0000 [#1] PREEMPT SMP NOPTI", 6u8)
+                s.queue_line("$sys kernel: CPU: 3 PID: 24817 Comm: node Tainted: G           OE     6.8.0-51-generic #52-Ubuntu", 6u8)
+                s.queue_line("$sys kernel: RIP: 0010:__d_lookup+0x54/0x1a0 pc=$rip", 6u8)
+            }
+            s.queue_line("$sys kernel: Kernel panic - not syncing: Fatal exception", 1u8)
+            pl(first, 1u8)
+        }
+        11u64 => {
+            let pid = 4100u64 + s.rng.below(28000u64)
+            let first = "$sys kernel: kworker/u16:3 invoked oom-killer: gfp_mask=0x140cca(GFP_HIGHUSER_MOVABLE|__GFP_COMP), order=0, oom_score_adj=0"
+            s.queue_line("$sys kernel: Memory cgroup out of memory: Killed process $pid (node) total-vm:4185320kB, anon-rss:3921120kB, file-rss:1536kB, shmem-rss:0kB, UID:1000 pgtables:7840kB oom_score_adj:999", 1u8)
+            s.queue_line("$sys systemd[1]: node.service: A process of this unit has been killed by the OOM killer.", 6u8)
+            s.queue_line("$sys systemd[1]: node.service: Failed with result 'oom-kill'.", 6u8)
+            s.queue_line("$sys systemd[1]: node.service: Consumed 3min 42.418s CPU time, 3.8G memory peak.", 6u8)
+            pl(first, 1u8)
+        }
+        12u64 | 13u64 => {
+            let pid = 1800u64 + s.rng.below(24000u64)
+            let xid = 800000u64 + s.rng.below(900000u64)
+            let first = "$iso FATAL postgres[$pid]: FATAL:  terminating connection due to conflict with recovery"
+            s.queue_line("$iso DETAIL postgres[$pid]: DETAIL:  User query might have needed to see row versions that must be removed.", 6u8)
+            s.queue_line("$iso ERROR postgres[$pid]: ERROR:  canceling statement due to conflict with recovery", 0u8)
+            s.queue_line("$iso STATEMENT postgres[$pid]: STATEMENT:  SELECT id, status, payload FROM orders WHERE id = $xid FOR UPDATE", 6u8)
+            if kind == 13u64 {
+                s.queue_line("$iso LOG postgres[$pid]: LOG:  terminating process $pid to release replication slot 'workshop_replica'", 6u8)
+                s.queue_line("$iso FATAL postgres[$pid]: FATAL:  terminating connection due to administrator command", 1u8)
+            }
+            pl(first, 1u8)
+        }
+        14u64 => {
+            let key = rand_hex(mut s.rng, 8u64)
+            pl("$iso ERROR cache-redis-5d8f7b9c4-t6w2q [redis] command 'GET' on key 'session:$key' failed: i/o timeout after 3000ms (pool: 8/8 connections busy)", 0u8)
+        }
+        15u64 => {
+            let ip = rand_ip(mut s.rng)
+            pl("$iso WARN ingress-nginx-controller-7b9d5c8f6-4kq2m [ssl] SSL_do_handshake() failed (SSL: error:0A00010B:SSL routines::wrong version number) while SSL handshaking, client: $ip, server: 0.0.0.0:443", 2u8)
+        }
+        16u64 => {
+            let ip = rand_ip(mut s.rng)
+            let upstream = rand_ip(mut s.rng)
+            let pid = 800u64 + s.rng.below(1800u64)
+            let reqid = 100000u64 + s.rng.below(900000u64)
+            pl("$iso ERROR nginx [error] $pid#0: *$reqid upstream timed out (110: Connection timed out) while reading response header from upstream, client: $ip, server: api.northpole.internal, request: 'POST /v1/orders HTTP/1.1', upstream: 'http://$upstream:8080/v1/orders', host: 'api.northpole.internal'", 0u8)
+        }
+        17u64 => {
+            let first = "$iso ERROR ledger-sync-01 ledger_sync::replication: thread 'replication-3' panicked at crates/ledger/src/replication.rs:317:19:"
+            s.queue_line("index out of bounds: the len is 64 but the index is 64", 6u8)
+            s.queue_line("note: run with RUST_BACKTRACE=1 environment variable to display a backtrace", 6u8)
+            s.queue_line("thread 'replication-3' panicked at crates/ledger/src/storage.rs:88:9: called 'Result::unwrap()' on an 'Err' value: Os { code: 28, kind: StorageFull, message: 'No space left on device' }", 6u8)
+            pl(first, 1u8)
+        }
+        18u64 => {
+            let svc = if s.rng.below(2u64) == 0u64 { "workshop-api.service" } else { "pricing-engine.service" }
+            let first = "$sys systemd[1]: $svc: Main process exited, code=exited, status=1/FAILURE"
+            s.queue_line("$sys systemd[1]: $svc: Failed with result 'exit-code'.", 6u8)
+            s.queue_line("$sys systemd[1]: Failed to start Workshop API server.", 1u8)
+            s.queue_line("$sys systemd[1]: $svc: Consumed 1.284s CPU time, 412.8M memory peak.", 6u8)
+            pl(first, 0u8)
+        }
+        19u64 => {
+            let first = "$iso FATAL inventory-api-6f7c8d9b5-n3p8v [unhandledRejection] Error: read ECONNRESET"
+            s.queue_line("    at TCP.onStreamRead (node:internal/stream_base_commons:217:20)", 6u8)
+            s.queue_line("    at TLSWrap.onStreamRead (node:internal/stream_base_commons:216:31)", 6u8)
+            s.queue_line("    at emitErrorNT (node:internal/streams/destroy:169:8)", 6u8)
+            s.queue_line("    at emitErrorCloseNT (node:internal/streams/destroy:128:3) { code: 'ECONNRESET', syscall: 'read' }", 6u8)
+            s.queue_line("    at process.processTicksAndRejections (node:internal/process/task_queues:82:21)", 6u8)
+            pl(first, 1u8)
+        }
+        20u64 => {
+            let cid = rand_hex(mut s.rng, 12u64)
+            pl("$iso ERROR kubelet northpole-node-04 containerd: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: error mounting '/dev/mapper/vg0-data' on '/var/lib/containerd/io.containerd.runtime.v2.task/k8s.io/$cid/rootfs/data': no such device or address", 0u8)
+        }
+        21u64 => {
+            let ip = rand_ip(mut s.rng)
+            let first = "$sys kernel: nfs: server $ip not responding, still trying"
+            s.queue_line("$sys kernel: nfs: server $ip not responding, still trying", 6u8)
+            s.queue_line("$sys kernel: nfs: server $ip OK", 6u8)
+            s.queue_line("$sys kernel: nfs: server $ip not responding, still trying", 2u8)
+            pl(first, 2u8)
+        }
+        22u64 => {
+            let tid = rand_hex(mut s.rng, 8u64)
+            pl("$iso ERROR kafka-connect-0 [WorkerSourceTask-2] Task threw an uncaught and unrecoverable exception: org.apache.kafka.connect.errors.ConnectException: Topic 'orders.events' is not authorized (topic_id=$tid)", 0u8)
+        }
+        23u64 => {
+            let pid = 900u64 + s.rng.below(1200u64)
+            pl("$iso ERROR dnsmasq[$pid]: failed to resolve 'payments.northpole.internal': upstream server 10.42.0.53 timed out after 5000ms (attempt 3/3)", 0u8)
+        }
+        24u64 => {
+            pl("$iso WARN envoy [214] [libraries] [Upstream] TLS error: 268435581:SSL routines:OPENSSL_internal:CERTIFICATE_VERIFY_FAILED: certificate has expired, upstream host: payments.northpole.internal:8443", 2u8)
+        }
+        25u64 => {
+            let pid = 2400u64 + s.rng.below(29000u64)
+            let ip = rand_hex(mut s.rng, 10u64)
+            let sp = rand_hex(mut s.rng, 12u64)
+            let secs = 4000u64 + s.rng.below(900u64)
+            let first = "$iso FATAL render-worker-01 kernel: [ $secs.917362] traps: render_worker[$pid] general protection fault ip:$ip sp:$sp error:0 in libskia.so.87[7f3a9c2c0000+840000]"
+            s.queue_line("$iso FATAL render-worker-01 kernel: [ $secs.918001] audit: type=1701 audit(1766690048.918:4217): auid=1000 uid=1000 gid=1000 ses=42 pid=$pid comm='render_worker' exe='/usr/local/bin/render-worker' sig=11 res=1", 6u8)
+            s.queue_line("$iso ERROR systemd-coredump[24192]: Process $pid (render_worker) of user 1000 dumped core.", 0u8)
+            s.queue_line("$iso ERROR systemd-coredump[24192]: Module libskia.so.87 without build-id.", 6u8)
+            s.queue_line("$iso ERROR systemd-coredump[24192]: Stack trace of thread $pid:", 6u8)
+            pl(first, 1u8)
+        }
+        26u64 => {
+            let tid = rand_hex(mut s.rng, 16u64)
+            let dur = 100u64 + s.rng.below(900u64)
+            let shard = s.rng.below(24u64)
+            pl("ts=$iso level=error service=search-api component=index-shard trace_id=$tid msg='search request failed: context deadline exceeded' shard=$shard status=503 duration_ms=$dur", 0u8)
+        }
+        27u64 => {
+            let ip = rand_ip(mut s.rng)
+            let first = "$iso ERROR kubelet northpole-node-07 Liveness probe failed: Get 'http://$ip:8080/healthz': context deadline exceeded (Client.Timeout exceeded while awaiting headers)"
+            s.queue_line("$iso WARN kubelet northpole-node-07 Container inventory-api failed liveness probe, will be restarted", 2u8)
+            s.queue_line("$iso NORMAL kubelet northpole-node-07 Killing container with id containerd://$ip:Pod 'inventory-api-6f7c8d9b5-n3p8v_northpole(4c1e2f3a)' is unhealthy.", 6u8)
+            pl(first, 0u8)
+        }
+        28u64 => {
+            let pid = 3000u64 + s.rng.below(6000u64)
+            let other = pid + 1u64 + s.rng.below(30u64)
+            let xid = 800000u64 + s.rng.below(99999u64)
+            let first = "$iso ERROR postgres[$pid]: ERROR:  deadlock detected"
+            s.queue_line("$iso DETAIL postgres[$pid]: DETAIL:  Process $pid waits for ShareLock on transaction $xid; blocked by process $other.", 6u8)
+            s.queue_line("$iso DETAIL postgres[$pid]: DETAIL:  Process $other waits for ShareLock on transaction $xid; blocked by process $pid.", 6u8)
+            s.queue_line("$iso HINT postgres[$pid]: HINT:  See server log for query details.", 2u8)
+            s.queue_line("$iso STATEMENT postgres[$pid]: STATEMENT:  UPDATE inventory SET reserved = reserved + 1 WHERE sku = 'X-042' AND warehouse = 'northpole-1'", 6u8)
+            pl(first, 0u8)
+        }
+        29u64 => {
+            let tid = rand_hex(mut s.rng, 16u64)
+            let dur = 30000u64 + s.rng.below(30000u64)
+            pl("$iso ERROR edge-proxy-6d7c8f9b5-x4l2p [upstream] 504 Gateway Timeout: POST https://checkout.northpole.internal/v2/pay exceeded retry budget after 3 attempts (trace_id=$tid, elapsed_ms=$dur)", 0u8)
+        }
+        30u64 => {
+            let pid = 4200u64 + s.rng.below(20000u64)
+            let first = "$iso ERROR payments-api-7b8c9d6f5-q2w3e [storage] write /var/lib/workshop/data/orders.db: no space left on device"
+            s.queue_line("$iso ERROR payments-api-7b8c9d6f5-q2w3e [storage] failed to flush WAL segment 0000000100000000000000A7: Input/output error", 0u8)
+            s.queue_line("$sys systemd[1]: payments-api.service: watchdog timeout (limit 30s)!", 2u8)
+            s.queue_line("$sys kernel: EXT4-fs warning (device nvme0n1p3): ext4_end_bio:344: I/O error 10 writing to inode $pid", 2u8)
+            pl(first, 0u8)
+        }
+        31u64 => {
+            let pid = 3000u64 + s.rng.below(9000u64)
+            let first = "$iso FATAL catalog-service-0 [http-nio-8080-exec-7] java.lang.OutOfMemoryError: Java heap space"
+            s.queue_line("java.lang.OutOfMemoryError: Java heap space", 6u8)
+            s.queue_line("Dumping heap to /var/log/catalog-service/java_pid$pid.hprof ...", 6u8)
+            s.queue_line("Heap dump file created [4192837120 bytes in 9.418 secs]", 6u8)
+            s.queue_line("Exception in thread 'http-nio-8080-exec-7' java.lang.OutOfMemoryError: Java heap space", 1u8)
+            s.queue_line("        at java.base/java.util.Arrays.copyOf(Arrays.java:3537)", 6u8)
+            s.queue_line("        at com.acme.catalog.index.LuceneIndexBuilder.rebuild(LuceneIndexBuilder.java:211)", 6u8)
+            pl(first, 1u8)
+        }
+        32u64 => {
+            let pid = 2800u64 + s.rng.below(14000u64)
+            pl("$iso FATAL postgres[$pid]: FATAL:  terminating connection due to unexpected EOF on client connection with an open transaction", 1u8)
+        }
+        _ => {
+            let server = rand_ip(mut s.rng)
+            let first = "$sys kernel: CIFS: VFS: //$server/share Error -11 sending data on socket to server"
+            s.queue_line("$sys kernel: CIFS: VFS: //$server/share has not responded in 120 seconds. Reconnecting...", 2u8)
+            pl(first, 2u8)
+        }
+    }
+}
+
+fn find_pos(text: str, needle: str) -> u64 {
+    try { text.find(needle)? } catch { std.NotFound { .. } => 0u64 }
+}
+
+fn level_tag(lvl: u8) -> str {
+    match lvl {
+        0u8 => "ERROR",
+        1u8 => "FATAL",
+        2u8 => "WARN",
+        3u8 => "CRITICAL",
+        4u8 => "INFO",
+        5u8 => "DEBUG",
+        _ => "TRACE"
+    }
+}
+
+// Prépare une ligne : caractères bruts + couleur de base par cellule, pour
+// que la ligne soit encore lisible et réaliste avant de prendre feu.
+fn make_log_line(text: str, level: u8, born: f64, seed: u64, width: u64) -> LogLine {
+    let default_col: u32 = if level == 6u8 { 0x8B93A7u32 } else { 0xCDD6E0u32 }
+    let chars: Vec<u32> = []
+    let base: Vec<u32> = []
+    let count = 0u64
+    for c in text.chars() {
+        if count < width {
+            let cp: u32 = c
+            chars.push(cp)
+            base.push(default_col)
+            count += 1u64
+        }
+    }
+    let length = count
+    while count < width {
+        chars.push(32u32)
+        base.push(default_col)
+        count += 1u64
+    }
+
+    // Horodatage en gris discret.
+    if text.starts_with("2026-") {
+        for k in 0..23u64 {
+            if k < width { base[k] = 0x7D8590u32 }
+        }
+    } else if text.starts_with("Dec 25 ") {
+        for k in 0..15u64 {
+            if k < width { base[k] = 0x7D8590u32 }
+        }
+    } else if text.starts_with("[") {
+        let k = 0u64
+        while k < width && chars[k] != 93u32 {
+            base[k] = 0x7F8A99u32
+            k += 1u64
+        }
+    }
+
+    // Niveaux colorés comme dans un vrai viewer de logs.
+    let tokens: [str; 9] = [level_tag(0u8), level_tag(1u8), level_tag(2u8), level_tag(3u8), "CRIT", "PANIC", level_tag(4u8), level_tag(5u8), level_tag(6u8)]
+    let tcols: [u32; 9] = [0xFF6B6Bu32, 0xFF3B6Bu32, 0xEAB308u32, 0xFF5C33u32, 0xFF5C33u32, 0xFF7A3Du32, 0x7DD3FCu32, 0x94A3B8u32, 0x8B93A7u32]
+    for ti in 0..9u64 {
+        let pos = find_pos(text, tokens[ti])
+        if pos > 0u64 && pos + tokens[ti].len() <= width {
+            for k in 0..tokens[ti].len() {
+                base[pos + k] = tcols[ti]
+            }
+        }
+    }
+    LogLine { text: text.clone(), chars: chars, base: base, seed: seed, born: born, written: 0u64, length: length }
+}
+
+fn Sim.new(cols: u64, rows: u64, seed: u64) -> Sim {
+    let c = std.num.clamp(cols, 20u64, 240u64)
+    let r = std.num.clamp(rows, 12u64, 72u64)
+    let log_rows = r - 1u64
+    let n = c * r
+    let blank = Cell { ch: 32u32, fg: 0xFFFFFFu32, bg: 0x000000u32, bold: false }
+    let s = Sim {
+        cols: c,
+        rows: r,
+        log_rows: log_rows,
+        rng: std.rand.seeded(seed),
+        time: 0.0,
+        base_sec: 72848u64,
+        clock_txt: fmt_clock(72848u64, 0.0),
+        flash_key: 0u8,
+        flash_left: 0.0,
+        scroll_steps: 0u64,
+        gap_t: 0.28,
+        typing: false,
+        active_speed: 180.0,
+        active_gap: 0.30,
+        event_mode: 0u8,
+        lines: [],
+        pending: [],
+        glitches: [],
+        glitch_acc: 0.0,
+        error_count: 13337u64,
+        paused: false,
+        burst_left: 0.0,
+        next_burst: 22.0,
+        cells: Vec.filled<Cell>(n, blank),
+        frame_idx: 0u64
+    }
+    s.prefill_lines()
+    s
+}
+
+fn Sim.prefill_lines(mut s: Sim) {
+    // Génère un mélange d'incidents et ne garde que les dernières lignes,
+    // réparties dans le temps pour couvrir tout le dégradé de combustion.
+    let pre: Vec<PendingLine> = []
+    let guard = 0u64
+    while pre.len() < s.rows + 8u64 && guard < 500u64 {
+        let guess = -29.0 + pre.len().to_f64() * 0.55
+        let item = s.next_pending_or_gen(guess)
+        pre.push(move item)
+        guard += 1u64
+    }
+    s.pending.clear()
+    while pre.len() > s.log_rows {
+        let _ = pre.try_remove(0u64)
+    }
+    let idx = 0u64
+    while pre.len() > 0u64 {
+        let opt = pre.try_remove(0u64)
+        if opt is .Some(item) {
+            let born = -((s.log_rows - 1u64 - idx).to_f64()) * 0.66 - 0.4
+            s.append_full_line(item, born)
+            idx += 1u64
+        }
+    }
+    s.scroll_steps = 0u64
+    s.error_count = 13337u64
+    s.typing = false
+    s.gap_t = 0.28
+}
+
+fn Sim.next_pending_or_gen(mut s: Sim, elapsed: f64) -> PendingLine {
+    if s.pending.len() > 0u64 {
+        let opt = s.pending.try_remove(0u64)
+        if opt is .Some(item) { return item }
+    }
+    s.gen_event(elapsed)
+}
+
+fn Sim.append_full_line(mut s: Sim, item: PendingLine, born: f64) {
+    let seed = s.rng.next() ^ mix64(s.lines.len() + 1u64)
+    let line = make_log_line(item.text, item.level, born, seed, s.cols)
+    let li = s.lines.len()
+    s.lines.push(move line)
+    s.lines[li].written = s.lines[li].length
+    s.scroll_steps += 1u64
+    s.error_count += 1u64 + s.rng.below(3u64)
+}
+
+// Démarre l'écriture progressive d'une ligne (incident simple ou ligne kernel).
+fn Sim.start_typing(mut s: Sim, item: PendingLine) {
+    let mode = s.event_mode
+    let more = s.pending.len() > 0u64
+    let speed = 180.0
+    if mode == 2u8 {
+        if item.level == 6u8 {
+            speed = 270.0 + 180.0 * s.rng.unit()
+        } else {
+            speed = 200.0 + 100.0 * s.rng.unit()
+        }
+    } else {
+        speed = 160.0 + 95.0 * s.rng.unit()
+    }
+    let gap = 0.35
+    if more {
+        if mode == 2u8 {
+            gap = 0.025 + 0.045 * s.rng.unit()
+        } else {
+            gap = 0.12 + 0.22 * s.rng.unit()
+        }
+    } else {
+        if mode == 2u8 {
+            gap = 0.38 + 0.40 * s.rng.unit()
+        } else {
+            let pause_roll = s.rng.below(100u64)
+            if pause_roll < 16u64 {
+                gap = 1.00 + 0.55 * s.rng.unit()
+            } else {
+                gap = 0.22 + 0.55 * s.rng.unit()
+            }
+        }
+    }
+    let seed = s.rng.next() ^ mix64(s.lines.len() + 1u64)
+    let line = make_log_line(item.text, item.level, s.time, seed, s.cols)
+    let li = s.lines.len()
+    s.lines.push(move line)
+    s.lines[li].written = 0u64
+    s.scroll_steps += 1u64
+    s.typing = true
+    s.active_speed = speed
+    s.active_gap = gap
+}
+
+fn Sim.finish_typed_line(mut s: Sim) {
+    let gap = s.active_gap
+    s.typing = false
+    s.error_count += 1u64 + s.rng.below(3u64)
+    if s.pending.len() > 0u64 {
+        let opt = s.pending.try_remove(0u64)
+        if opt is .Some(item) {
+            s.start_typing(item)
+            s.gap_t = if s.burst_left > 0.0 { gap * 0.30 } else { gap }
+        }
+    } else {
+        s.gap_t = if s.burst_left > 0.0 { gap * 0.30 } else { gap }
+    }
+}
+
+// Démarre un nouvel incident : ligne simple, bloc atomique ou flux kernel.
+fn Sim.begin_event(mut s: Sim) {
+    let first = s.next_pending_or_gen(s.time)
+    let mode = s.event_mode
+    if mode == 1u8 {
+        // Bloc : toute la pile / le contexte est poussé d'un seul coup.
+        let t0 = s.time
+        s.append_full_line(first, t0)
+        while s.pending.len() > 0u64 {
+            let opt = s.pending.try_remove(0u64)
+            if opt is .Some(item) {
+                s.append_full_line(item, t0)
+            }
+        }
+        s.typing = false
+        let gap = 0.55 + 0.70 * s.rng.unit()
+        s.gap_t = if s.burst_left > 0.0 { gap * 0.30 } else { gap }
+    } else {
+        s.start_typing(first)
+        s.gap_t = 0.0
+    }
+}
+
+fn Sim.add_glitch(mut s: Sim, hot: bool) {
+    if s.log_rows < 10u64 { return }
+    let row = 1u64 + s.rng.below(s.log_rows - 3u64)
+    let maxx: u64 = if s.cols > 12u64 { s.cols - 8u64 } else { 1u64 }
+    let x = 1u64 + s.rng.below(maxx)
+    if x + 3u64 >= s.cols { return }
+    let room = s.cols - 1u64 - x
+    let want: u64 = if hot { 8u64 + s.rng.below(22u64) } else { 4u64 + s.rng.below(14u64) }
+    let len: u64 = if want > room { room } else { want }
+    let life = 0.07 + 0.15 * s.rng.unit()
+    let seed = s.rng.next()
+    s.glitches.push(Glitch { row: row, x: x, len: len, age: 0.0, life: life, seed: seed, hot: hot })
+}
+
+fn Sim.update(mut s: Sim, dt: f64) {
+    if s.flash_left > 0.0 {
+        s.flash_left -= dt
+        if s.flash_left < 0.0 { s.flash_left = 0.0 }
+    }
+    if s.paused || dt <= 0.0 { return }
+    s.time += dt
+    s.frame_idx += 1u64
+
+    if s.burst_left > 0.0 {
+        s.burst_left -= dt
+        if s.burst_left < 0.0 { s.burst_left = 0.0 }
+    }
+    s.next_burst -= dt
+    if s.next_burst <= 0.0 && s.burst_left <= 0.0 {
+        // « Flambée » : on remet du bois dans le feu, c'est-à-dire des logs en plus.
+        s.burst_left = 4.6
+        s.next_burst = 24.0 + 8.0 * s.rng.unit()
+    }
+    let burst_on = s.burst_left > 0.0
+
+    if s.gap_t > 0.0 {
+        // Pendant une flambée, les pauses sont beaucoup plus courtes : plus de logs.
+        let gdrain: f64 = if burst_on { 3.2 } else { 1.0 }
+        s.gap_t -= dt * gdrain
+        if s.gap_t < 0.0 { s.gap_t = 0.0 }
+    } else if s.typing {
+        let mult: f64 = if burst_on { 1.6 } else { 1.0 }
+        let add_f = s.active_speed * mult * dt
+        let add_r = std.f64.round(add_f).to_u64()
+        let step: u64 = if add_r < 1u64 { 1u64 } else { add_r }
+        let li = s.lines.len() - 1u64
+        s.lines[li].written += step
+        if s.lines[li].written >= s.lines[li].length {
+            s.lines[li].written = s.lines[li].length
+            s.finish_typed_line()
+        }
+    } else {
+        s.begin_event()
+    }
+
+    // Corruption : petites barres instables, surtout dans les lignes les plus cuites.
+    let grate: f64 = 1.4
+    s.glitch_acc += grate * dt
+    while s.glitch_acc >= 1.0 {
+        s.glitch_acc -= 1.0
+        s.add_glitch(burst_on)
+    }
+    let i: u64 = 0u64
+    while i < s.glitches.len() {
+        let g = s.glitches[i]
+        g.age += dt
+        if g.age >= g.life {
+            let last_g = s.glitches[s.glitches.len() - 1u64]
+            s.glitches[i] = last_g
+            let _ = s.glitches.try_pop()
+        } else {
+            s.glitches[i] = g
+            i += 1u64
+        }
+    }
+}
+
+fn Sim.prewarm(mut s: Sim, seconds: f64) {
+    if seconds <= 0.0 { return }
+    let frames = std.f64.round(seconds * 30.0).to_u64()
+    for _i in 0..frames {
+        s.update(1.0 / 30.0)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Combustion : du log normal au rouge incandescent, puis au charbon presque noir
+// ---------------------------------------------------------------------------
+
+const CHAR_AGE: f64 = 24.0
+
+fn smooth01(x: f64) -> f64 {
+    let c = std.num.clamp(x, 0.0, 1.0)
+    c * c * (3.0 - 2.0 * c)
+}
+
+// Progression de combustion 0..1 : le temps fait refroidir la ligne, et sa montée
+// dans l'écran garantit que le haut reste du charbon même quand les blocs défilent vite.
+fn burn_progress(age: f64, row_in: u64, rows: u64) -> f64 {
+    let a = std.num.clamp(age / CHAR_AGE, 0.0, 1.0)
+    let denom = if rows > 1u64 { (rows - 1u64).to_f64() } else { 1.0 }
+    let row_t = 1.0 - (row_in.to_f64() / denom)
+    let p = a
+    if row_t * 0.98 > p { p = row_t * 0.98 }
+    std.num.clamp(p, 0.0, 1.0)
+}
+
+fn corrupt_prob(u: f64) -> f64 {
+    if u <= 0.12 {
+        0.0
+    } else {
+        std.f64.pow(std.num.clamp((u - 0.12) / 0.88, 0.0, 1.0), 1.6) * 0.20
+    }
+}
+
+// Braise de bois : jaune/orange incandescent en bas, rouge sombre au milieu,
+// charbon presque noir en haut, avec des cellules qui rougeoient plus longtemps.
+// u = progression de combustion, noise = grain fixe de la cellule, flick = vacillement.
+fn burn_cell(u: f64, noise: f64, flick: f64) -> u32 {
+    let uu = std.num.clamp(u + (noise - 0.5) * 0.10, 0.0, 1.0)
+    let glow = std.num.clamp(noise * 0.62 + flick * 0.38, 0.0, 1.0)
+    let hot: u32 = if glow > 0.82 {
+        lerp_color(0xFFB347u32, 0xFFF0B0u32, (glow - 0.82) / 0.18)
+    } else if glow > 0.52 {
+        lerp_color(0xF97316u32, 0xFFB347u32, (glow - 0.52) / 0.30)
+    } else if glow > 0.26 {
+        lerp_color(0xDC2626u32, 0xF97316u32, (glow - 0.26) / 0.26)
+    } else {
+        lerp_color(0x991B1Bu32, 0xDC2626u32, glow / 0.26)
+    }
+    let charcoal = lerp_color(0x1B1412u32, 0x090707u32, std.num.clamp(noise * 0.8 + flick * 0.2, 0.0, 1.0))
+    let char = smooth01(std.num.clamp((uu - 0.05) / 0.95, 0.0, 1.0))
+    let c1 = lerp_color(hot, charcoal, std.num.clamp(char * 0.98, 0.0, 1.0))
+
+    // Braises persistantes : quelques cellules résistent au charbon et pulsent.
+    if uu > 0.18 {
+        let charred = smooth01((uu - 0.18) / 0.82)
+        let thr = 0.78 + 0.17 * charred
+        let e_score = noise * 0.72 + flick * 0.28
+        if e_score > thr {
+            let k = std.num.clamp((e_score - thr) / (1.0 - thr + 0.0001), 0.0, 1.0)
+            let ecol = lerp_color(0x7F1D1Du32, 0xFF8A3Du32, std.num.clamp(k * 0.70 + flick * 0.30, 0.0, 1.0))
+            let efade = (1.0 - 0.50 * charred) * (0.62 + 0.38 * flick)
+            return lerp_color(charcoal, ecol, std.num.clamp(efade, 0.0, 1.0))
+        }
+    }
+    c1
+}
+
+fn glitch_glyph(h: u64) -> u32 {
+    let gs: [u32; 16] = [9608u32, 9618u32, 9617u32, 9600u32, 35u32, 64u32, 37u32, 38u32, 167u32, 164u32, 176u32, 177u32, 178u32, 42u32, 63u32, 61u32]
+    gs[h % 16u64]
+}
+
+fn body_bg(k: u64, visible: u64) -> u32 {
+    let denom = if visible > 1u64 { (visible - 1u64).to_f64() } else { 1.0 }
+    let t = std.num.clamp(k.to_f64() / denom, 0.0, 1.0)
+    lerp_color(0x050506u32, 0x1B0E0Au32, t)
+}
+
+// ---------------------------------------------------------------------------
+// Rendu : flux de logs qui brûle, avec corruption et barres instables
+// ---------------------------------------------------------------------------
+
+const FOOTER_BG: u32 = 0x160D0Au32
+
+fn text_cols(text: str) -> u64 {
+    let n = 0u64
+    for _c in text.chars() { n += 1u64 }
+    n
+}
+
+fn Sim.put(mut s: Sim, x0: u64, y: u64, text: str, fg: u32, bg: u32, bold: bool) -> u64 {
+    let x = x0
+    for c in text.chars() {
+        if x < s.cols && y < s.rows {
+            let cp: u32 = c
+            s.cells[y * s.cols + x] = Cell { ch: cp, fg: fg, bg: bg, bold: bold }
+        }
+        x += 1u64
+    }
+    x
+}
+
+fn Sim.reset_cells(mut s: Sim) {
+    // Les lignes de logs occupent tout l'écran sauf la dernière rangée : le bandeau discret.
+    for y in 0..s.rows {
+        if y < s.log_rows {
+            let bg = body_bg(y, s.log_rows)
+            for x in 0..s.cols {
+                let idx = y * s.cols + x
+                s.cells[idx] = Cell { ch: 32u32, fg: bg, bg: bg, bold: false }
+            }
+        } else {
+            for x in 0..s.cols {
+                let idx = y * s.cols + x
+                s.cells[idx] = Cell { ch: 32u32, fg: FOOTER_BG, bg: FOOTER_BG, bold: false }
+            }
+        }
+    }
+}
+
+fn Sim.draw_logs(mut s: Sim) {
+    for row_in in 0..s.log_rows {
+        let y = row_in
+        let li = s.scroll_steps + row_in
+        if li < s.lines.len() {
+            let age = s.time - s.lines[li].born
+            if age < 0.0 { age = 0.0 }
+            let seed = s.lines[li].seed
+            let u = burn_progress(age, row_in, s.log_rows)
+            let warm = 1.0 - smooth01(u)
+            let row_bg = body_bg(row_in, s.log_rows)
+            let line_bg = lerp_color(row_bg, 0x2A120Bu32, std.num.clamp(warm * 0.30, 0.0, 0.28))
+            let reveal = s.lines[li].written
+            let cp = corrupt_prob(u)
+            let corrupt_thr = (cp * 1000.0).to_u64()
+            for col in 0..s.cols {
+                let ch0 = s.lines[li].chars[col]
+                if col >= reveal || ch0 == 32u32 {
+                    s.cells[y * s.cols + col] = Cell { ch: 32u32, fg: line_bg, bg: line_bg, bold: false }
+                } else {
+                    let noise = (hash3(col, seed & 65535u64, 0x9E37u64) % 1000u64).to_f64() / 1000.0
+                    let phase = (seed % 100u64).to_f64() * 0.37 + noise * TAU
+                    let f1 = 0.5 + 0.5 * std.f64.sin(s.time * 6.7 + phase)
+                    let f2 = 0.5 + 0.5 * std.f64.sin(s.time * 2.3 + noise * 23.0 + (seed % 57u64).to_f64() * 0.11)
+                    let flick = 0.62 * f1 + 0.38 * f2
+                    let dyn = hash3(col + (s.frame_idx / 7u64) * 131u64, seed & 65535u64, s.frame_idx / 6u64)
+                    let is_corrupt = corrupt_thr > 0u64 && (dyn % 1000u64) < corrupt_thr
+                    let ch = if is_corrupt { glitch_glyph(dyn) } else { ch0 }
+                    let fg = burn_cell(u, noise, flick)
+                    let hot_cell = u < 0.55 && (noise * 0.55 + flick * 0.45) > 0.72 && !is_corrupt
+                    s.cells[y * s.cols + col] = Cell { ch: ch, fg: fg, bg: line_bg, bold: hot_cell }
+                }
+            }
+        }
+    }
+}
+
+fn Sim.draw_glitches(mut s: Sim) {
+    let n = s.glitches.len()
+    for gi in 0..n {
+        let g = s.glitches[gi]
+        let y = g.row
+        let li = s.scroll_steps + g.row
+        let age = if li < s.lines.len() { s.time - s.lines[li].born } else { 12.0 }
+        if age < 0.0 { age = 0.0 }
+        let u = burn_progress(age, g.row, s.log_rows)
+        let charred = smooth01(u)
+        let bg = body_bg(g.row, s.log_rows)
+        let bright: f64 = if g.hot { 0.95 } else { 0.80 }
+        for k in 0..g.len {
+            let x = g.x + k
+            if x < s.cols {
+                let h = mix64(g.seed + k * 131u64 + (s.frame_idx / 2u64) * 977u64)
+                let ch = glitch_glyph(h)
+                let col_base: u32 = if (h % 3u64) == 0u64 { 0xFFB347u32 } else { 0xFF3B2Eu32 }
+                let dim = std.num.clamp(charred * bright + 0.05, 0.0, 0.92)
+                let gc = lerp_color(col_base, 0x1A1210u32, dim)
+                s.cells[y * s.cols + x] = Cell { ch: ch, fg: gc, bg: bg, bold: g.hot && (h % 4u64) == 0u64 }
+            }
+        }
+    }
+}
+
+// Commandes du bandeau : les touches [f] [m] [p] [q] s'illuminent quand on appuie.
+fn Sim.draw_footer_controls(mut s: Sim, x0: u64, y: u64, mode: u8, bg: u32) -> u64 {
+    let keycol = 0xFFC76Bu32
+    let hot = 0xFFF6C0u32
+    let dim = 0xBEA58Fu32
+    let f_on = s.flash_key == 1u8 && s.flash_left > 0.0
+    let m_on = s.flash_key == 2u8 && s.flash_left > 0.0
+    let p_on = s.flash_key == 3u8 && s.flash_left > 0.0
+    let x = x0
+    x = s.put(x, y, "[f]", if f_on { hot } else { keycol }, bg, true)
+    if mode == 0u8 {
+        x = s.put(x, y, " remettre des logs dans le feu", if f_on { 0xFFF0D8 } else { dim }, bg, f_on)
+    } else {
+        x = s.put(x, y, " + de logs", if f_on { 0xFFF0D8 } else { dim }, bg, f_on)
+    }
+    x = s.put(x, y, "  ", bg, bg, false)
+    x = s.put(x, y, "[m]", if m_on { hot } else { keycol }, bg, true)
+    x = s.put(x, y, " musique", if m_on { 0xFFF0D8 } else { dim }, bg, m_on)
+    if mode != 2u8 {
+        x = s.put(x, y, "  ", bg, bg, false)
+        x = s.put(x, y, "[p]", if p_on { hot } else { keycol }, bg, true)
+        x = s.put(x, y, " pause", if p_on { 0xFFF0D8 } else { dim }, bg, p_on)
+    }
+    x = s.put(x, y, "  ", bg, bg, false)
+    x = s.put(x, y, "[q]", keycol, bg, true)
+    x = s.put(x, y, " quitter", dim, bg, false)
+    x
+}
+
+fn Sim.draw_footer(mut s: Sim) {
+    let bg = FOOTER_BG
+    let y = s.log_rows
+    let g_full = "Joyeux Noël et bon réveillon à vous"
+    let g_mid = "Joyeux Noël et bon réveillon !"
+    let g_short = "Joyeux Noël !"
+    let c_full = "[f] remettre des logs dans le feu  [m] musique  [p] pause  [q] quitter"
+    let c_mid = "[f] + de logs  [m] musique  [p] pause  [q] quitter"
+    let c_short = "[f] + de logs  [m] musique  [q] quitter"
+
+    let clk = " "
+    clk.push(s.clock_txt)
+    let clk_w = text_cols(clk)
+    let sep = "  ·  "
+    let sep_w = 5u64
+    let gap = 2u64
+
+    let greet = g_short
+    let cmode = 2u8
+    let ctrl_w = text_cols(c_short)
+    let w_full = 1u64 + clk_w + sep_w + text_cols(g_full) + sep_w + text_cols(c_full) + 1u64
+    let w_gmid_cmid = 1u64 + clk_w + sep_w + text_cols(g_mid) + sep_w + text_cols(c_mid) + 1u64
+    let w_short_cmid = 1u64 + clk_w + sep_w + text_cols(g_short) + sep_w + text_cols(c_mid) + 1u64
+    if w_full <= s.cols {
+        greet = g_full
+        cmode = 0u8
+        ctrl_w = text_cols(c_full)
+    } else if 1u64 + clk_w + sep_w + text_cols(g_mid) + sep_w + text_cols(c_full) + 1u64 <= s.cols {
+        greet = g_mid
+        cmode = 0u8
+        ctrl_w = text_cols(c_full)
+    } else if w_gmid_cmid <= s.cols {
+        greet = g_mid
+        cmode = 1u8
+        ctrl_w = text_cols(c_mid)
+    } else if w_short_cmid <= s.cols {
+        greet = g_short
+        cmode = 1u8
+        ctrl_w = text_cols(c_mid)
+    }
+
+    let x = 1u64
+    x = s.put(x, y, clk, 0xFFD166u32, bg, true)
+    let remaining = s.cols - x
+    if remaining >= sep_w + text_cols(greet) + sep_w + ctrl_w + gap {
+        x = s.put(x, y, sep, 0x8A6B58u32, bg, false)
+        x = s.put(x, y, greet, 0xFFE8C2u32, bg, true)
+        x = s.put(x, y, sep, 0x8A6B58u32, bg, false)
+        let _ = s.draw_footer_controls(x, y, cmode, bg)
+    }
+}
+
+fn Sim.compose(mut s: Sim) {
+    s.reset_cells()
+    s.draw_logs()
+    s.draw_glitches()
+    s.draw_footer()
+}
+
+fn push_sgr(mut out: std.bytes.Bytes, fg: u32, bg: u32, bold: bool) {
+    out.push_str("\x1b[0")
+    if bold { out.push_str(";1") }
+    out.push_str(";38;2;")
+    out.push_u64(c_red(fg).to_u64())
+    out.push_byte(59u8)
+    out.push_u64(c_green(fg).to_u64())
+    out.push_byte(59u8)
+    out.push_u64(c_blue(fg).to_u64())
+    out.push_str(";48;2;")
+    out.push_u64(c_red(bg).to_u64())
+    out.push_byte(59u8)
+    out.push_u64(c_green(bg).to_u64())
+    out.push_byte(59u8)
+    out.push_u64(c_blue(bg).to_u64())
+    out.push_byte(109u8)
+}
+
+fn encode_frame(s: Sim, sync: bool) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(s.cols * s.rows * 4u64 + 16384u64)
+    if sync { out.push_str("\x1b[?2026h") }
+    out.push_str("\x1b[0m\x1b[H")
+    for y in 0..s.rows {
+        out.push_str("\x1b[")
+        out.push_u64(y + 1u64)
+        out.push_str(";1H")
+        let cur_fg: u32 = 0xFFFFFFFFu32
+        let cur_bg: u32 = 0xFFFFFFFFu32
+        let cur_bold: bool = false
+        let cur_set: bool = false
+        for x in 0..s.cols {
+            let c = s.cells[y * s.cols + x]
+            if !cur_set || c.fg != cur_fg || c.bg != cur_bg || c.bold != cur_bold {
+                push_sgr(mut out, c.fg, c.bg, c.bold)
+                cur_fg = c.fg
+                cur_bg = c.bg
+                cur_bold = c.bold
+                cur_set = true
+            }
+            push_utf8(mut out, c.ch)
+        }
+    }
+    out.push_str("\x1b[0m")
+    if sync { out.push_str("\x1b[?2026l") }
+    out.into_vec()
+}
+
+fn Sim.render(mut s: Sim, sync: bool) -> Vec<u8> {
+    s.compose()
+    encode_frame(s, sync)
+}
+
+// ---------------------------------------------------------------------------
+// Configuration, aide, boucle principale
+// ---------------------------------------------------------------------------
+
+struct Config {
+    help: bool,
+    playlist: bool,
+    no_music: bool,
+    frames: u64,
+    seed: u64,
+    width: u64,
+    height: u64,
+    out_path: str,
+    wav_path: str,
+    midi_path: str,
+    music_dir: str,
+    warm: f64
+}
+
+fn default_config() -> Config {
+    Config {
+        help: false,
+        playlist: false,
+        no_music: false,
+        frames: 0u64,
+        seed: 20261225u64,
+        width: 120u64,
+        height: 36u64,
+        out_path: "",
+        wav_path: "",
+        midi_path: "",
+        music_dir: "music",
+        warm: 4.2
+    }
+}
+
+fn parse_args(args: Vec<str>) -> Config {
+    let cfg = default_config()
+    let i: u64 = 0u64
+    while i < args.len() {
+        if args[i] == "--help" || args[i] == "-h" {
+            cfg.help = true
+        } else if args[i] == "--playlist" {
+            cfg.playlist = true
+        } else if args[i] == "--no-music" {
+            cfg.no_music = true
+        } else if args[i] == "--frames" && i + 1u64 < args.len() {
+            cfg.frames = std.num.parse_u64(args[i + 1u64]) ?? cfg.frames
+            i += 1u64
+        } else if args[i] == "--seed" && i + 1u64 < args.len() {
+            cfg.seed = std.num.parse_u64(args[i + 1u64]) ?? cfg.seed
+            i += 1u64
+        } else if args[i] == "--width" && i + 1u64 < args.len() {
+            cfg.width = std.num.parse_u64(args[i + 1u64]) ?? cfg.width
+            i += 1u64
+        } else if args[i] == "--height" && i + 1u64 < args.len() {
+            cfg.height = std.num.parse_u64(args[i + 1u64]) ?? cfg.height
+            i += 1u64
+        } else if args[i] == "--warm" && i + 1u64 < args.len() {
+            cfg.warm = std.num.parse_f64(args[i + 1u64]) ?? cfg.warm
+            i += 1u64
+        } else if args[i] == "--out" && i + 1u64 < args.len() {
+            cfg.out_path = args[i + 1u64].clone()
+            i += 1u64
+        } else if args[i] == "--wav-out" && i + 1u64 < args.len() {
+            cfg.wav_path = args[i + 1u64].clone()
+            i += 1u64
+        } else if args[i] == "--midi" && i + 1u64 < args.len() {
+            cfg.midi_path = args[i + 1u64].clone()
+            i += 1u64
+        } else if args[i] == "--music" && i + 1u64 < args.len() {
+            cfg.music_dir = args[i + 1u64].clone()
+            i += 1u64
+        }
+        i += 1u64
+    }
+    cfg
+}
+
+fn print_playlist(cfg: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let songs = load_playlist(cfg)
+    if songs.len() == 0u64 {
+        let _ = write_text("\n  Aucun fichier MIDI lisible. Placez des .mid dans music/ ou utilisez --midi FICHIER.\n\n")
+        return 1u8
+    }
+    let t = "\n  Playlist MIDI de cheminee (lus à l'exécution, synthèse maison) :\n\n"
+    for i in 0..songs.len() {
+        t.push("   ")
+        t.push_u64(i + 1u64)
+        t.push(". ")
+        t.push(songs[i].title.clone())
+        t.push("  (")
+        t.push_u64(songs[i].events.len())
+        t.push(" notes, ")
+        t.push_u64(songs[i].duration.to_u64())
+        t.push(" s)\n")
+    }
+    t.push("\n  Sources et licences : music/SOURCES.md\n\n")
+    let _ = write_text(t)
+    0u8
+}
+
+fn print_help() needs { WinTerm, std.sys.Stdio } {
+    let old_cp = WinTerm.get_console_output_cp()
+    let _ = WinTerm.set_console_output_cp(65001u32)
+    let t = ""
+    t.push("\n")
+    t.push("  ✦ cheminee — le flux de logs qui brûle ✦\n")
+    t.push("  Un tail -f de logs d'erreur réalistes, en anglais, plein écran : rien d'autre\n")
+    t.push("  que les logs. Lignes simples, blocs Java/Python/Go livrés d'un coup, flux\n")
+    t.push("  kernel qui se déroule ligne par ligne. Les lignes naissent orange/rouge\n")
+    t.push("  incandescent et deviennent du charbon presque noir en montant, comme des\n")
+    t.push("  bûches dans un feu de bois. La musique vient de vrais fichiers MIDI lus au\n")
+    t.push("  démarrage et synthétisés note par note, avec les craquements du feu.\n")
+    t.push("\n")
+    t.push("  Usage : cheminee [options]\n")
+    t.push("\n")
+    t.push("    --no-music       Coupe la musique et les craquements (touche m en direct)\n")
+    t.push("    --playlist       Affiche les chants MIDI chargés et quitte\n")
+    t.push("    --midi FICHIER   Joue un seul fichier MIDI (.mid / .midi) au lieu du dossier\n")
+    t.push("    --music DOSSIER  Dossier des fichiers MIDI à jouer (défaut : music)\n")
+    t.push("    --frames N       Quitte automatiquement après N images (30 images/s)\n")
+    t.push("    --warm S         Secondes de simulation avant la première image (défaut : 4.2)\n")
+    t.push("    --seed N         Graine aléatoire (défaut : 20261225)\n")
+    t.push("    --width N        Largeur de la grille pour --out / --frames (défaut : 120)\n")
+    t.push("    --height N       Hauteur de la grille pour --out / --frames (défaut : 36)\n")
+    t.push("    --out FICHIER    Écrit la dernière image ANSI dans FICHIER et quitte, sans console\n")
+    t.push("    --wav-out FICHIER  Écrit la playlist + craquements en WAV et quitte\n")
+    t.push("    -h, --help       Affiche cette aide\n")
+    t.push("\n")
+    t.push("  En direct :  q ou Échap quitter  ·  m musique  ·  p ou Espace pause\n")
+    t.push("               f = flambée : on remet des logs dans le feu (plus de logs d'un coup)\n")
+    t.push("  Ctrl+C quitte proprement (le terminal et le son sont restaurés).\n")
+    t.push("\n")
+    t.push("  Exemple :  cheminee --no-music\n")
+    t.push("\n")
+    let _ = write_text(t)
+    let _ = WinTerm.set_console_output_cp(old_cp)
+}
+
+fn Sim.resize(mut s: Sim, cols: u64, rows: u64) {
+    if cols == s.cols && rows == s.rows { return }
+    let seed2 = s.rng.next() ^ mix64(s.frame_idx + 1u64)
+    let fresh = Sim.new(cols, rows, seed2)
+    fresh.time = s.time
+    fresh.base_sec = s.base_sec
+    fresh.error_count = s.error_count
+    fresh.next_burst = s.next_burst
+    fresh.burst_left = s.burst_left
+    fresh.paused = s.paused
+    fresh.prewarm(1.2)
+    s = fresh
+}
+
+fn run_wav_out(cfg: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let songs = load_playlist(cfg)
+    if songs.len() == 0u64 {
+        let _ = write_text("\n  Aucun fichier MIDI lisible. Placez des .mid dans music/ ou utilisez --midi FICHIER.\n\n")
+        return 1u8
+    }
+    let wav = build_playlist_wav(songs)
+    let ok = try { std.sys.Fs.write(cfg.wav_path, wav)?; true } catch { std.sys.IoError { .. } => false }
+    if ok { 0u8 } else { 1u8 }
+}
+
+fn run_offline(cfg: Config) -> u8 needs { std.sys.Fs, std.sys.Clock } {
+    let sim = Sim.new(cfg.width, cfg.height, cfg.seed)
+    sim.prewarm(cfg.warm)
+    let frames = if cfg.frames == 0u64 { 1u64 } else { cfg.frames }
+    let last: Vec<u8> = []
+    for i in 0..frames {
+        if i > 0u64 { sim.update(1.0 / 30.0) }
+        if i == frames - 1u64 {
+            let wt = wall_clock_text()
+            if wt.len() > 0u64 { sim.clock_txt = wt }
+        }
+        last = sim.render(false)
+    }
+    let ok = try { std.sys.Fs.write(cfg.out_path, last)?; true } catch { std.sys.IoError { .. } => false }
+    if ok { 0u8 } else { 1u8 }
+}
+
+fn run_stdout_snapshot(cfg: Config) -> u8 needs { std.sys.Stdio, std.sys.Clock } {
+    let sim = Sim.new(cfg.width, cfg.height, cfg.seed)
+    sim.prewarm(cfg.warm)
+    let frames = if cfg.frames == 0u64 { 1u64 } else { cfg.frames }
+    let last: Vec<u8> = []
+    for i in 0..frames {
+        if i > 0u64 { sim.update(1.0 / 30.0) }
+        if i == frames - 1u64 {
+            let wt = wall_clock_text()
+            if wt.len() > 0u64 { sim.clock_txt = wt }
+        }
+        last = sim.render(false)
+    }
+    if write_bytes(last.view_of()) { 0u8 } else { 1u8 }
+}
+
+fn print_summary(sim: Sim) needs { std.sys.Stdio } {
+    let msg = "\n  ✦ FLUX TERMINÉ ✦\n\n"
+    msg.push("  ")
+    msg.push(fmt_errors(sim.error_count))
+    msg.push(" erreurs consumées.  0 corrigée.\n")
+    msg.push("  Les 0 corrections ont été appliquées avec succès.\n")
+    msg.push("  Il reste de la place pour une bûche. Joyeux Noël.\n\n")
+    let _ = write_text(msg)
+}
+
+fn wall_clock_text() -> str needs { std.sys.Clock } {
+    let dt = try { std.time.local(std.sys.Clock.wall())? } catch { std.sys.IoError { .. } => return "" }
+    std.time.format_time(dt.time)
+}
+
+fn run_live(cfg: Config, mut session: TermSession) -> u8 needs { std.sys.Stdio, std.sys.Clock, WinTerm, WinAudio, std.mem.Arena, std.sys.Env, std.sys.Fs } {
+    let sim = Sim.new(session.cols, session.rows, cfg.seed)
+    sim.prewarm(cfg.warm)
+
+    let audio = if cfg.no_music {
+        Audio { path: "", ready: false, playing: false }
+    } else {
+        audio_prepare(cfg)
+    }
+    if audio.ready {
+        let _ = audio_start(mut audio)
+    }
+
+    let frame_ns: u64 = 33_333_333u64
+    let last_ns = std.sys.Clock.now()
+    let frames_done: u64 = 0u64
+    let running = true
+    while running {
+        let key = poll_key(session.in_handle)
+        if key == 3u32 || key == 27u32 || key == 113u32 || key == 81u32 {
+            running = false
+        } else if key == 109u32 || key == 77u32 {
+            sim.flash_key = 2u8
+            sim.flash_left = 0.8
+            if audio.playing {
+                audio_stop(mut audio)
+            } else if audio.ready {
+                let _ = audio_start(mut audio)
+            }
+        } else if key == 112u32 || key == 80u32 || key == 32u32 {
+            sim.paused = !sim.paused
+            sim.flash_key = 3u8
+            sim.flash_left = 0.8
+        } else if key == 102u32 || key == 70u32 {
+            sim.burst_left = 4.6
+            sim.next_burst = 24.0 + 8.0 * sim.rng.unit()
+            sim.flash_key = 1u8
+            sim.flash_left = 0.8
+        }
+
+        let (nc, nr) = query_console_size()
+        if nc != sim.cols || nr != sim.rows {
+            sim.resize(nc, nr)
+        }
+
+        let now = std.sys.Clock.now()
+        let raw_dt = (now - last_ns).to_f64() / 1_000_000_000.0
+        last_ns = now
+        let dt = if raw_dt > 0.08 { 0.08 } else if raw_dt < 0.001 { 0.001 } else { raw_dt }
+        if !sim.paused {
+            sim.update(dt)
+        }
+        let wt = wall_clock_text()
+        if wt.len() > 0u64 { sim.clock_txt = wt }
+
+        let frame = sim.render(true)
+        if !write_bytes(frame.view_of()) {
+            running = false
+        }
+        frames_done += 1u64
+        if cfg.frames > 0u64 && frames_done >= cfg.frames {
+            running = false
+        }
+
+        let spent = std.sys.Clock.now() - now
+        if running && spent < frame_ns {
+            let rem_ms = ((frame_ns - spent) / 1_000_000u64).to_i64()
+            if rem_ms > 0i64 {
+                std.sys.Clock.sleep(std.time.millis(rem_ms))
+            }
+        }
+    }
+
+    if audio.playing {
+        audio_stop(mut audio)
+    }
+    TermSession.leave_alt(mut session)
+    print_summary(sim)
+    TermSession.restore(mut session)
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, WinTerm, WinAudio, std.mem.Arena } {
+        let args = std.os.args()
+        let cfg = parse_args(args)
+        if cfg.help {
+            print_help()
+            return 0u8
+        }
+        if cfg.playlist {
+            return print_playlist(cfg)
+        }
+        if cfg.wav_path.len() > 0u64 {
+            return run_wav_out(cfg)
+        }
+        if cfg.out_path.len() > 0u64 {
+            return run_offline(cfg)
+        }
+        let session = TermSession.open()
+        if !session.interactive {
+            let out = run_stdout_snapshot(cfg)
+            TermSession.restore(mut session)
+            return out
+        }
+        run_live(cfg, mut session)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+test "formatage des compteurs et de l'horloge" {
+    assert fmt_errors(999u64) == "999"
+    assert fmt_errors(1000u64) == "1,000"
+    assert fmt_errors(13337u64) == "13,337"
+    assert fmt_clock(72848u64, 0.0) == "20:14:08"
+    assert fmt_clock(72848u64, 61.0) == "20:15:09"
+    assert fmt_clock(72848u64, -10.0) == "20:13:58"
+}
+
+test "encodage UTF-8 des glyphes" {
+    let b = std.bytes.Bytes.new()
+    push_utf8(mut b, 65u32)
+    push_utf8(mut b, 233u32)
+    push_utf8(mut b, 10022u32)
+    push_utf8(mut b, 9829u32)
+    let s = b.to_str()?
+    assert s == "Aé✦♥"
+    let b2 = std.bytes.Bytes.new()
+    let cps: [u32; 6] = [32u32, 128u32, 233u32, 9472u32, 10022u32, 128169u32]
+    for cp in cps { push_utf8(mut b2, cp) }
+    let back = b2.to_str()?
+    let i = 0u64
+    let ok = true
+    for c in back.chars() {
+        if i >= 6u64 || c != cps[i] { ok = false }
+        i += 1u64
+    }
+    assert ok && i == 6u64
+}
+
+priv fn make_test_midi() -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_str("MThd")
+    b.push_u32_be(6u32)
+    b.push_u16_be(1u16)
+    b.push_u16_be(1u16)
+    b.push_u16_be(480u16)
+    b.push_str("MTrk")
+    b.push_u32_be(37u32)
+    // tempo : 500000 us/noire (120 bpm)
+    b.push_byte(0u8)
+    b.push_byte(255u8)
+    b.push_byte(81u8)
+    b.push_byte(3u8)
+    b.push_byte(7u8)
+    b.push_byte(161u8)
+    b.push_byte(32u8)
+    // titre "Test"
+    b.push_byte(0u8)
+    b.push_byte(255u8)
+    b.push_byte(3u8)
+    b.push_byte(4u8)
+    b.push_byte(84u8)
+    b.push_byte(101u8)
+    b.push_byte(115u8)
+    b.push_byte(116u8)
+    // note on 60 vel 100
+    b.push_byte(0u8)
+    b.push_byte(144u8)
+    b.push_byte(60u8)
+    b.push_byte(100u8)
+    // delta 480, note on 64 vel 90
+    b.push_byte(131u8)
+    b.push_byte(96u8)
+    b.push_byte(144u8)
+    b.push_byte(64u8)
+    b.push_byte(90u8)
+    // delta 0, note off 60
+    b.push_byte(0u8)
+    b.push_byte(128u8)
+    b.push_byte(60u8)
+    b.push_byte(0u8)
+    // delta 480, note off 64
+    b.push_byte(131u8)
+    b.push_byte(96u8)
+    b.push_byte(128u8)
+    b.push_byte(64u8)
+    b.push_byte(0u8)
+    // fin de piste
+    b.push_byte(0u8)
+    b.push_byte(255u8)
+    b.push_byte(47u8)
+    b.push_byte(0u8)
+    b.into_vec()
+}
+
+test "lecture MIDI + synthèse WAV 16 bits mono" {
+    let raw = make_test_midi()
+    let parsed = midi.parse_song(raw, "fallback")?
+    assert parsed.title == "Test"
+    assert parsed.events.len() == 2u64
+    let e0 = parsed.events[0]
+    let e1 = parsed.events[1]
+    assert e0.midi == 60u16 && e1.midi == 64u16
+    assert e0.voice == 0u8 && e1.voice == 0u8
+    assert std.f64.abs(e0.start - 0.0) < 0.001
+    assert std.f64.abs(e0.dur - 0.5) < 0.001
+    assert std.f64.abs(e1.start - 0.5) < 0.001
+    assert std.f64.abs(e1.dur - 0.5) < 0.001
+    assert e0.vel == 100u8 && e1.vel == 90u8
+    assert std.f64.abs(parsed.duration - 1.0) < 0.001
+
+    let songs: Vec<midi.Song> = []
+    songs.push(move parsed)
+    let total_s = playlist_total(songs)
+    assert std.f64.abs(total_s - 3.15) < 0.001
+    let wav = build_playlist_wav(songs)
+    let expected = 44u64 + std.f64.round(total_s * 22050.0).to_u64() * 2u64
+    assert wav.len() == expected
+    assert wav[0] == 'R' && wav[1] == 'I' && wav[2] == 'F' && wav[3] == 'F'
+    assert wav[8] == 'W' && wav[9] == 'A' && wav[10] == 'V' && wav[11] == 'E'
+    assert wav[20] == 1u8 && wav[21] == 0u8
+    assert wav[22] == 1u8 && wav[23] == 0u8
+    assert wav[24] == 0x22u8 && wav[25] == 0x56u8
+    assert wav[32] == 2u8 && wav[33] == 0u8
+    assert wav[34] == 16u8 && wav[35] == 0u8
+    let nz = false
+    for i in 44u64..wav.len() {
+        if wav[i] != 0u8 {
+            nz = true
+            break
+        }
+    }
+    assert nz
+}
+
+test "le flux est fait de logs anglais réalistes" {
+    let s = Sim.new(120u64, 36u64, 7u64)
+    assert s.rows == 36u64
+    assert s.log_rows == 35u64
+    assert s.lines.len() == s.log_rows
+    assert s.scroll_steps == 0u64
+    assert s.error_count == 13337u64
+    s.prewarm(8.0)
+    assert s.scroll_steps > 0u64
+    assert s.lines.len() == s.scroll_steps + s.log_rows
+    let last_i = s.lines.len() - 1u64
+    assert s.lines[last_i].length > 0u64
+    assert s.lines[last_i].written <= s.lines[last_i].length
+    assert s.error_count > 13337u64
+    let ascii_ok = true
+    let has_word = false
+    for row in 0..s.log_rows {
+        let txt = s.lines[s.scroll_steps + row].text.clone()
+        for c in txt.chars() {
+            let cp: u32 = c
+            if cp >= 128u32 { ascii_ok = false }
+        }
+        if txt.contains("error") || txt.contains("ERROR") || txt.contains("FATAL") || txt.contains("failed") || txt.contains("kernel") || txt.contains("panic") {
+            has_word = true
+        }
+    }
+    assert ascii_ok && has_word
+    let block_found = false
+    for row in 1..s.log_rows {
+        let prev_born = s.lines[s.scroll_steps + row - 1u64].born
+        let cur_born = s.lines[s.scroll_steps + row].born
+        if std.f64.abs(prev_born - cur_born) < 0.0001 {
+            block_found = true
+        }
+    }
+    assert block_found
+    let frame = s.render(false)
+    assert frame.len() > 3000u64
+    assert s.cells.len() == 120u64 * 36u64
+}
+
+test "les logs s'écrivent petit à petit" {
+    let s = Sim.new(120u64, 36u64, 21u64)
+    let partial_seen = false
+    for _i in 0..240u64 {
+        s.update(1.0 / 30.0)
+        if s.typing {
+            let li = s.lines.len() - 1u64
+            let w = s.lines[li].written
+            let l = s.lines[li].length
+            if w > 0u64 && w < l {
+                partial_seen = true
+                break
+            }
+        }
+    }
+    assert partial_seen
+    assert s.lines.len() == s.scroll_steps + s.log_rows
+}
+
+test "blocs, lignes simples et flux kernel" {
+    assert event_mode_for(0u64) == 0u8
+    assert event_mode_for(5u64) == 1u8
+    assert event_mode_for(7u64) == 1u8
+    assert event_mode_for(3u64) == 1u8
+    assert event_mode_for(9u64) == 2u8
+    assert event_mode_for(10u64) == 2u8
+    assert event_mode_for(11u64) == 2u8
+    assert event_mode_for(21u64) == 2u8
+    assert glitch_glyph(0u64) == 9608u32
+    assert glitch_glyph(4u64) == 35u32
+}
+
+test "braise de bois : orange vif puis charbon" {
+    let fresh = burn_cell(0.0, 0.5, 0.5)
+    assert c_red(fresh) > 170u32
+    assert c_red(fresh) > c_green(fresh) + 35u32
+    let hot = burn_cell(0.10, 0.72, 0.60)
+    let fresh2 = burn_cell(0.10, 0.72, 0.10)
+    assert hot != fresh2
+    let mid = burn_cell(0.50, 0.45, 0.35)
+    let char = burn_cell(0.96, 0.30, 0.40)
+    assert c_red(char) < 70u32 && c_green(char) < 60u32
+    assert c_red(char) < c_red(fresh)
+    assert c_red(mid) < c_red(fresh)
+    assert burn_progress(0.0, 0u64, 36u64) > 0.95
+    assert burn_progress(0.0, 35u64, 36u64) < 0.01
+    assert corrupt_prob(0.05) == 0.0
+    assert corrupt_prob(0.80) > corrupt_prob(0.40)
+    assert corrupt_prob(0.40) > 0.0
+}
+
+test "la flambée rajoute des logs" {
+    let normal = Sim.new(120u64, 36u64, 12u64)
+    normal.prewarm(1.0)
+    let normal_steps = normal.scroll_steps
+    let burst = Sim.new(120u64, 36u64, 12u64)
+    burst.burst_left = 4.6
+    burst.prewarm(1.0)
+    assert burst.scroll_steps > normal_steps
+    assert burst.scroll_steps >= 2u64
+    assert burst.lines.len() == burst.scroll_steps + burst.log_rows
+}
+
+test "redimensionnement de la console" {
+    let s = Sim.new(110u64, 34u64, 5u64)
+    s.prewarm(1.0)
+    let before = s.error_count
+    s.resize(84u64, 26u64)
+    assert s.cols == 84u64 && s.rows == 26u64
+    assert s.log_rows == 25u64
+    assert s.cells.len() == 84u64 * 26u64
+    assert s.lines.len() == s.scroll_steps + s.log_rows
+    assert s.error_count >= before
+}
+
+test "niveaux, modes et fond" {
+    assert level_tag(0u8) == "ERROR"
+    assert level_tag(3u8) == "CRITICAL"
+    assert level_tag(6u8) == "TRACE"
+    assert body_bg(0u64, 30u64) == 0x050506u32
+    assert body_bg(29u64, 30u64) != body_bg(0u64, 30u64)
+    assert text_cols("Aé✦♥") == 4u64
+    for k in 0..80u64 {
+        assert glitch_glyph(k) != 32u32
+    }
+}
