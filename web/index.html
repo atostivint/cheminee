@@ -44,6 +44,13 @@
       -webkit-user-select: none;
       -webkit-tap-highlight-color: transparent;
     }
+    /* Version mobile : portrait 9:16, plafonnée à 576px de large (l'image Blood fait 576x1024). */
+    #cheminee.mobile {
+      width: min(100vw, 576px, calc(100vh * 9 / 16));
+      width: min(100vw, 576px, calc(100dvh * 9 / 16));
+      aspect-ratio: 9 / 16;
+    }
+    body { background: #000; }
     .noscript { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; color: #ffd166; font: 16px/1.5 Consolas, Menlo, monospace; text-align: center; }
   </style>
 </head>
@@ -55,13 +62,17 @@
     'use strict';
     // =====================================================================
     // Fil de la page. Tout le reste — logs, feu, horloge, bandeau, clics,
-    // clavier et synthèse MIDI — est exécuté par cheminee.wasm (Blood).
+    // clavier, synthèse MIDI et craquements — est exécuté par cheminee.wasm (Blood).
     // =====================================================================
-    var W = 1024, H = 576, AUDIO_FRAMES = 4096;
+    var mobile = window.innerWidth <= 600 && window.innerHeight > window.innerWidth;
+    var initialMobile = mobile;
+    var W = mobile ? 576 : 1024, H = mobile ? 1024 : 576, AUDIO_FRAMES = 4096;
     var canvas = document.getElementById('cheminee');
+    canvas.width = W; canvas.height = H;
+    if (mobile) canvas.classList.add('mobile');
     var ctx2d = canvas.getContext('2d', { alpha: false });
     var ex = null, h = 0n, fbPtr = 0, audPtr = 0, image = null, fbBuffer = null;
-    var actx = null, anode = null, wantMusic = false;
+    var actx = null, anode = null;
     var lastClock = 0, hoverId = -1;
     var REPO_URL = 'https://github.com/atostivint/cheminee';
 
@@ -75,8 +86,8 @@
     }
     function imageData() {
       // Important : quand le wasm grandit sa mémoire, l'ancien buffer est détaché.
-      // On garde donc une référence au buffer lui-même (et pas à memory.buffer, qui
-      // renvoie toujours le buffer courant) pour recréer l'ImageData.
+      // On garde une référence au buffer lui-même (pas à memory.buffer, qui renvoie
+      // toujours le buffer courant) pour recréer l'ImageData après croissance.
       var buf = ex.memory.buffer;
       if (!image || fbBuffer !== buf) {
         fbBuffer = buf;
@@ -84,42 +95,42 @@
       }
       return image;
     }
+    // Le son (craquements + musique) tourne en continu. Les craquements sont
+    // toujours là ; la touche m ne coupe que la musique, côté Blood.
     function startAudio() {
       if (!actx) {
-        var AC = window.AudioContext || window.webkitAudioContext;
-        actx = new AC({ sampleRate: 44100, latencyHint: 'interactive' });
-        ex.p_audio_reset(h);
-        anode = actx.createScriptProcessor(AUDIO_FRAMES, 0, 1);
-        anode.onaudioprocess = function (e) {
-          if (ex.p_music_on(h) === 0) { e.outputBuffer.getChannelData(0).fill(0); return; }
-          ex.p_audio(h, audPtr, AUDIO_FRAMES);
-          var view = new Float32Array(ex.memory.buffer, audPtr, AUDIO_FRAMES);
-          e.outputBuffer.getChannelData(0).set(view);
-        };
-        anode.connect(actx.destination);
+        try {
+          var AC = window.AudioContext || window.webkitAudioContext;
+          actx = new AC({ sampleRate: 44100, latencyHint: 'interactive' });
+          ex.p_audio_reset(h);
+          anode = actx.createScriptProcessor(AUDIO_FRAMES, 1, 1);
+          anode.onaudioprocess = function (e) {
+            ex.p_audio(h, audPtr, AUDIO_FRAMES);
+            var view = new Float32Array(ex.memory.buffer, audPtr, AUDIO_FRAMES);
+            e.outputBuffer.getChannelData(0).set(view);
+          };
+          anode.connect(actx.destination);
+        } catch (err) {
+          actx = null;
+          return;
+        }
       }
       if (actx.state !== 'running') { var p = actx.resume(); if (p && p.catch) p.catch(function () {}); }
     }
-    function stopAudio() {
-      if (actx && actx.state === 'running') { var p = actx.suspend(); if (p && p.catch) p.catch(function () {}); }
-    }
-    function syncAudio() {
-      var on = ex.p_music_on(h) !== 0;
-      if (on === wantMusic) return;
-      wantMusic = on;
-      if (on) startAudio(); else stopAudio();
-    }
-    // La musique est activée par défaut. Les navigateurs bloquent le son tant qu'il
-    // n'y a pas eu d'interaction : au premier clic / touche / toucher, on relance le
-    // contexte audio automatiquement (sans avoir à appuyer sur m).
+    // Les navigateurs bloquent le son tant qu'il n'y a pas eu d'interaction :
+    // au premier clic / touche / toucher, le contexte audio démarre tout seul.
     function unlockAudio() {
-      if (wantMusic && actx && actx.state !== 'running') {
-        var p = actx.resume(); if (p && p.catch) p.catch(function () {});
-      }
+      if (!ex) return;
+      if (!actx) startAudio();
+      else if (actx.state !== 'running') { var p = actx.resume(); if (p && p.catch) p.catch(function () {}); }
     }
     document.addEventListener('pointerdown', unlockAudio, true);
     document.addEventListener('keydown', unlockAudio, true);
     document.addEventListener('touchstart', unlockAudio, { capture: true, passive: true });
+    window.addEventListener('resize', function () {
+      var m = window.innerWidth <= 600 && window.innerHeight > window.innerWidth;
+      if (m !== initialMobile) location.reload();
+    });
     function applyFullscreen() {
       if (ex.p_take_fs(h) === 0) return;
       try {
@@ -150,19 +161,17 @@
       e.preventDefault();
       var p = toLogical(e.clientX, e.clientY);
       ex.p_click(h, p[0], p[1]);
-      syncAudio();
       applyFullscreen();
       applyLinks();
     });
     canvas.addEventListener('pointermove', function (e) {
-      if (!ex) return;
+      if (!ex || mobile) return;
       var p = toLogical(e.clientX, e.clientY);
       var hid = ex.p_hover(h, p[0], p[1]);
       if (hid === hoverId) return;
       hoverId = hid;
-      var titles = ['', 'Remettre des logs dans le feu (f)', 'Musique on/off (m)', 'Pause / reprendre (p)', 'Ouvrir le dépôt GitHub', 'Plein écran'];
-      var clickable = hid >= 1;
-      canvas.style.cursor = clickable ? 'pointer' : 'default';
+      var titles = ['', 'Remettre des logs dans le feu (f)', 'Musique on/off (m) - les craquements restent', 'Pause / reprendre (p)', 'Ouvrir le dépôt GitHub', 'Plein écran'];
+      canvas.style.cursor = hid >= 1 ? 'pointer' : 'default';
       canvas.title = titles[hid] || '';
     });
     window.addEventListener('keydown', function (e) {
@@ -175,7 +184,6 @@
       else if (k === ' ' || k === 'Spacebar') { cp = 32; e.preventDefault(); }
       if (!cp) return;
       ex.p_key(h, cp);
-      syncAudio();
     });
     canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     document.addEventListener('visibilitychange', function () { lastClock = 0; });
@@ -187,7 +195,6 @@
       if (now - lastClock > 200) { pushClock(); lastClock = now; }
       ex.p_frame(h, fbPtr, Math.round(dt * 1000));
       ctx2d.putImageData(imageData(), 0, 0);
-      syncAudio();
       applyLinks();
       requestAnimationFrame(frame);
     }
@@ -205,26 +212,25 @@
       if (!fbPtr || !audPtr) throw new Error('allocation Blood impossible');
       var c = localClock();
       var seed = ((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0);
-      h = ex.p_init(seed, c[0], c[1], c[2], c[3]);
+      h = ex.p_init(seed, c[0], c[1], c[2], c[3], window.innerWidth, window.innerHeight);
       if (h === 0n) throw new Error('p_init a échoué');
       api = {
         ex: ex,
         handle: h,
         fbPtr: fbPtr,
+        mobile: mobile,
         events: ex.p_events(h),
         totalMs: ex.p_total_ms(h),
         musicOn: function () { return ex.p_music_on(h) !== 0; },
         audioState: function () { return actx ? actx.state : 'none'; },
         text: function () {
-          // Sonde de test : relit le framebuffer et compte les pixels allumés.
           var px = new Uint32Array(ex.memory.buffer, fbPtr, W * H);
           var lit = 0; for (var i = 0; i < px.length; i += 17) { if ((px[i] & 0xffffff) !== 0) lit++; }
           return { lit: lit, sampled: Math.floor(px.length / 17) };
         }
       };
       window.__cheminee = api;
-      wantMusic = ex.p_music_on(h) !== 0;
-      if (wantMusic) startAudio();
+      startAudio();
       requestAnimationFrame(frame);
     }).catch(function (err) {
       ctx2d.fillStyle = '#160d0a'; ctx2d.fillRect(0, 0, W, H);

@@ -42,6 +42,10 @@ blood build
 - Firefox : ne jamais garder une `ImageData` construite sur un ancien `memory.buffer` — quand le wasm grandit sa mémoire, l'ancien buffer est détaché et `putImageData` figeait/cassait l'onglet. `imageData()` compare `fbBuffer` (référence au buffer stocké) à `ex.memory.buffer` et recrée l'ImageData après croissance.
 - Affichage plafonné à 1280×720 (16:9) centré sur fond noir via `width: min(100vw, 1280px, calc(100dvh * 16 / 9)); aspect-ratio: 16/9` ; en dessous, le canvas se réduit pour tenir dans la fenêtre.
 
+- Mobile : `p_init(seed, an, mois, jour, secondes, vw, vh)` passe à la grille mobile si `vw <= 600 && vh > vw` : 36×24 cellules, caractères 16×32, image 576×1024. Le bandeau est alors dessiné en pixels (`mobile_footer`) en deux lignes de gros boutons : ligne 1 `[f] remettre des logs / dans le feu`, ligne 2 `[m] musique (on/off)`, `[p] pause (en cours/figé)`, `[gh] GitHub` ; pas de bouton plein écran. `hit_split = 894` sépare les deux lignes ; les hitboxes sont en pixels dans les deux modes. Sur mobile, la date est retirée des logs (`make_log_line`). JS : `canvas.mobile` (aspect 9/16, largeur min(100vw, 576px, 100dvh*9/16)), `W/H = 576/1024`, rechargement si la catégorie portrait/paysage change.
+- Audio séparé : `p_audio` synthétise toujours les craquements (gain 0.030 + 0.080·unit, tic grave 0.050, ~8.5/s) et ne joue les notes MIDI que si `music_on` (le curseur musique est figé quand elle est coupée). Côté JS, l'AudioContext tourne en continu dès qu'il est débloqué ; `m` ne coupe que la musique, jamais les craquements. `createScriptProcessor(AUDIO_FRAMES, 1, 1)`.
+- Vérifier le wasm : test Node sur `p_state`, `p_burst_ms`, `p_take_git`, `p_hover`, RMS audio musique on (~0.14) vs off (~0.009, craquements seuls) ; Edge headless desktop 1600×900 + émulation mobile 390×844 (clics [f], [m], [p]) ; Firefox réel via CUA si besoin.
+
 ### Reconstruire le wasm
 
 ```powershell
