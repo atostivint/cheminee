@@ -31,11 +31,11 @@
     body { display: flex; align-items: center; justify-content: center; }
     #cheminee {
       display: block;
-      /* Taille plafonnée : sur grand écran, le feu reste dans un cadre 1280x720 (16:9) entouré de noir. */
-      width: min(100vw, 1280px, calc(100vh * 16 / 9));
-      width: min(100vw, 1280px, calc(100dvh * 16 / 9));
-      height: auto;
-      aspect-ratio: 16 / 9;
+      /* Pas de taille fixe : le canvas remplit tout l'écran et Blood y met autant
+         de colonnes et de lignes que l'écran peut en contenir. */
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
       background: #050506;
       image-rendering: pixelated;
       image-rendering: crisp-edges;
@@ -44,13 +44,6 @@
       -webkit-user-select: none;
       -webkit-tap-highlight-color: transparent;
     }
-    /* Version mobile : portrait 9:16, plafonnée à 576px de large (l'image Blood fait 576x1024). */
-    #cheminee.mobile {
-      width: min(100vw, 576px, calc(100vh * 9 / 16));
-      width: min(100vw, 576px, calc(100dvh * 9 / 16));
-      aspect-ratio: 9 / 16;
-    }
-    body { background: #000; }
     .noscript { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; color: #ffd166; font: 16px/1.5 Consolas, Menlo, monospace; text-align: center; }
   </style>
 </head>
@@ -64,12 +57,10 @@
     // Fil de la page. Tout le reste — logs, feu, horloge, bandeau, clics,
     // clavier, synthèse MIDI et craquements — est exécuté par cheminee.wasm (Blood).
     // =====================================================================
-    var mobile = window.innerWidth <= 600 && window.innerHeight > window.innerWidth;
-    var initialMobile = mobile;
-    var W = mobile ? 576 : 1024, H = mobile ? 1024 : 576, AUDIO_FRAMES = 4096;
+    var mobile = window.innerWidth <= 820 && window.innerHeight > window.innerWidth;
+    var startW = window.innerWidth, startH = window.innerHeight, resizeTimer = null;
+    var W = 1024, H = 576, AUDIO_FRAMES = 4096;
     var canvas = document.getElementById('cheminee');
-    canvas.width = W; canvas.height = H;
-    if (mobile) canvas.classList.add('mobile');
     var ctx2d = canvas.getContext('2d', { alpha: false });
     var ex = null, h = 0n, fbPtr = 0, audPtr = 0, image = null, fbBuffer = null;
     var actx = null, anode = null;
@@ -127,9 +118,16 @@
     document.addEventListener('pointerdown', unlockAudio, true);
     document.addEventListener('keydown', unlockAudio, true);
     document.addEventListener('touchstart', unlockAudio, { capture: true, passive: true });
+    // La grille Blood est calculée au chargement d'après la taille de l'écran.
+    // Si la fenêtre change vraiment de taille (rotation, redimensionnement), on
+    // recalcule la grille en rechargeant la page.
     window.addEventListener('resize', function () {
-      var m = window.innerWidth <= 600 && window.innerHeight > window.innerWidth;
-      if (m !== initialMobile) location.reload();
+      var dw = Math.abs(window.innerWidth - startW);
+      var dh = Math.abs(window.innerHeight - startH);
+      if (dw > 60 || (!mobile && dh > 120)) {
+        if (resizeTimer) clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(function () { location.reload(); }, 350);
+      }
     });
     function applyFullscreen() {
       if (ex.p_take_fs(h) === 0) return;
@@ -207,13 +205,17 @@
     }).then(function (res) {
       ex = res.instance.exports;
       if (ex.__wasm_call_ctors) ex.__wasm_call_ctors();
-      fbPtr = ex.blood_alloc(W * H * 4, 16) >>> 0;
-      audPtr = ex.blood_alloc(AUDIO_FRAMES * 4, 16) >>> 0;
-      if (!fbPtr || !audPtr) throw new Error('allocation Blood impossible');
       var c = localClock();
       var seed = ((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0);
       h = ex.p_init(seed, c[0], c[1], c[2], c[3], window.innerWidth, window.innerHeight);
       if (h === 0n) throw new Error('p_init a échoué');
+      // Dimensions de l'image décidées par Blood d'après l'écran.
+      W = ex.p_fb_width(h) >>> 0;
+      H = ex.p_fb_height(h) >>> 0;
+      canvas.width = W; canvas.height = H;
+      fbPtr = ex.blood_alloc(W * H * 4, 16) >>> 0;
+      audPtr = ex.blood_alloc(AUDIO_FRAMES * 4, 16) >>> 0;
+      if (!fbPtr || !audPtr) throw new Error('allocation Blood impossible');
       api = {
         ex: ex,
         handle: h,

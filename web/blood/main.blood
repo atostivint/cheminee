@@ -583,16 +583,24 @@ fn make_log_line(text: str, level: u8, born: f64, seed: u64, width: u64) -> LogL
 
 fn Page.new(seed: u64, year: u64, month: u64, day: u64, sod: u64, vw: u64, vh: u64) -> Page {
     let blank = Cell { ch: 32u32, fg: 0xFFFFFFu32, bg: 0x000000u32, bold: false }
-    // Téléphone en portrait : grille étroite (36x29), gros caractères 16x32,
-    // image 576x1024 et quatre petits boutons tactiles alignés en bas. Sinon : 128x36 sur 1024x576.
-    let mobile = vw <= 600u64 && vh > vw
-    let cols = if mobile { 36u64 } else { COLS }
-    let rows = if mobile { 29u64 } else { ROWS }
-    let log_rows = if mobile { 29u64 } else { ROWS - 1u64 }
-    let fb_w = if mobile { 576u64 } else { PIX_W }
-    let fb_h = if mobile { 1024u64 } else { PIX_H }
+    // Grille adaptative : pas de taille fixe. Le texte garde à peu près la même
+    // taille physique (~10 px CSS de large par caractère) et l'écran se remplit de
+    // colonnes et de lignes selon la place disponible : plus l'écran est grand,
+    // plus il y a de texte. Téléphone en portrait : mode mobile (cellules 16x32
+    // dans l'image, soit 2x, et petit bandeau tactile d'une ligne de 4 boutons).
+    let mobile = vw <= 820u64 && vh > vw
+    let cols = vw / 10u64
+    if cols < 24u64 { cols = 24u64 }
     let cell_w = if mobile { 16u64 } else { 8u64 }
     let cell_h = if mobile { 32u64 } else { 16u64 }
+    let fb_w = cols * cell_w
+    let target_h = (vh * fb_w) / vw
+    let footer_px = if mobile { 96u64 } else { 16u64 }
+    let avail = if target_h > footer_px { target_h - footer_px } else { cell_h }
+    let log_rows = avail / cell_h
+    if log_rows < 12u64 { log_rows = 12u64 }
+    let rows = if mobile { log_rows } else { log_rows + 1u64 }
+    let fb_h = if mobile { log_rows * cell_h + footer_px } else { rows * cell_h }
     let p = Page {
         cols: cols,
         rows: rows,
@@ -706,6 +714,17 @@ fn Page.draw_footer(mut s: Page) {
     let g_mid = "Joyeux Noël et bon réveillon !"
     let g_short = "Joyeux Noël !"
 
+    s.hit_f0 = 0u64
+    s.hit_f1 = 0u64
+    s.hit_m0 = 0u64
+    s.hit_m1 = 0u64
+    s.hit_p0 = 0u64
+    s.hit_p1 = 0u64
+    s.hit_gh0 = 0u64
+    s.hit_gh1 = 0u64
+    s.hit_g0 = 0u64
+    s.hit_g1 = 0u64
+
     let clk = " "
     clk.push(s.clock_txt)
     let clk_w = text_cols(clk)
@@ -717,29 +736,37 @@ fn Page.draw_footer(mut s: Page) {
     let cw_full = 3u64 + text_cols(" remettre des logs dans le feu") + 1u64 + 3u64 + text_cols(mlabel) + 1u64 + 3u64 + text_cols(plabel) + 1u64 + 4u64 + 1u64 + 3u64
     let cw_short = 3u64 + text_cols(" + de logs") + 1u64 + 3u64 + text_cols(mlabel) + 1u64 + 3u64 + text_cols(plabel) + 1u64 + 4u64 + 1u64 + 3u64
 
-    let greet = g_full
-    let cmode = 0u8
+    let greet = g_short
+    let cmode = 1u8
+    let has_greet = true
     let w_full = 1u64 + clk_w + sep_w + text_cols(g_full) + sep_w + cw_full + 1u64
-    if w_full > s.cols {
-        cmode = 1u8
-        let w_gfull_short = 1u64 + clk_w + sep_w + text_cols(g_full) + sep_w + cw_short + 1u64
-        if w_gfull_short <= s.cols {
-            greet = g_full
-        } else {
-            let w_gmid_short = 1u64 + clk_w + sep_w + text_cols(g_mid) + sep_w + cw_short + 1u64
-            if w_gmid_short <= s.cols { greet = g_mid } else { greet = g_short }
+    if w_full <= s.cols {
+        greet = g_full
+        cmode = 0u8
+    } else if 1u64 + clk_w + sep_w + text_cols(g_full) + sep_w + cw_short + 1u64 <= s.cols {
+        greet = g_full
+    } else if 1u64 + clk_w + sep_w + text_cols(g_mid) + sep_w + cw_short + 1u64 <= s.cols {
+        greet = g_mid
+    } else if 1u64 + clk_w + sep_w + text_cols(g_short) + sep_w + cw_short + 1u64 <= s.cols {
+        greet = g_short
+    } else {
+        has_greet = false
+    }
+
+    if !has_greet {
+        // Écran très étroit : on garde au moins les commandes essentielles.
+        if s.cols >= cw_short + 2u64 {
+            let _ = s.draw_footer_controls(1u64, y, 1u8, bg)
         }
+        return
     }
 
     let x = 1u64
     x = s.put(x, y, clk, 0xFFD166u32, bg, true)
-    let remaining = s.cols - x
-    if remaining >= sep_w + text_cols(greet) + sep_w + cw_short + 2u64 {
-        x = s.put(x, y, sep, 0x8A6B58u32, bg, false)
-        x = s.put(x, y, greet, 0xFFE8C2u32, bg, true)
-        x = s.put(x, y, sep, 0x8A6B58u32, bg, false)
-        let _ = s.draw_footer_controls(x, y, cmode, bg)
-    }
+    x = s.put(x, y, sep, 0x8A6B58u32, bg, false)
+    x = s.put(x, y, greet, 0xFFE8C2u32, bg, true)
+    x = s.put(x, y, sep, 0x8A6B58u32, bg, false)
+    let _ = s.draw_footer_controls(x, y, cmode, bg)
 }
 
 fn Page.compose(mut s: Page) {
@@ -1333,53 +1360,57 @@ fn draw_text_px(fb: std.ffi.MutPtr<u32>, x0: u64, y0: u64, text: str, fg: u32, s
     }
 }
 
-fn draw_mobile_button(fb: std.ffi.MutPtr<u32>, x: u64, y: u64, w: u64, h: u64, l1: str, l2: str, hot: bool, lit: bool) needs { std.Unsafe } {
+fn draw_mobile_button(fb: std.ffi.MutPtr<u32>, fb_w: u64, x: u64, y: u64, w: u64, h: u64, l1: str, l2: str, hot: bool, lit: bool) needs { std.Unsafe } {
     let fillc: u32 = if hot { 0x4A2410u32 } else { 0x1D120Eu32 }
     let borderc: u32 = if hot { 0xFFD166u32 } else if lit { 0xB86A38u32 } else { 0x523A2Eu32 }
     let c1: u32 = if hot { 0xFFF6C0u32 } else if lit { 0xFFE8C2u32 } else { 0xD8C3B0u32 }
     let c2: u32 = if hot { 0xFFE08Au32 } else if lit { 0xFFD166u32 } else { 0x9A8577u32 }
-    fill_rect_px(fb, x, y, w, h, pix(borderc), 576u64)
-    fill_rect_px(fb, x + 2u64, y + 2u64, w - 4u64, h - 4u64, pix(fillc), 576u64)
+    fill_rect_px(fb, x, y, w, h, pix(borderc), fb_w)
+    fill_rect_px(fb, x + 2u64, y + 2u64, w - 4u64, h - 4u64, pix(fillc), fb_w)
     // Texte compact : 8 px de large par caractère (sx=1), 16 px de haut (sy=2).
     let w1 = text_cols(l1) * 8u64
     let w2 = text_cols(l2) * 8u64
     let x1 = if w1 + 4u64 <= w { x + (w - w1) / 2u64 } else { x + 2u64 }
     let x2 = if w2 + 4u64 <= w { x + (w - w2) / 2u64 } else { x + 2u64 }
-    draw_text_px(fb, x1, y + 12u64, l1, c1, 1u64, 2u64, 576u64)
-    draw_text_px(fb, x2, y + 38u64, l2, c2, 1u64, 2u64, 576u64)
+    draw_text_px(fb, x1, y + 12u64, l1, c1, 1u64, 2u64, fb_w)
+    draw_text_px(fb, x2, y + 38u64, l2, c2, 1u64, 2u64, fb_w)
 }
 
 fn Page.mobile_footer(mut s: Page, fb: std.ffi.MutPtr<u32>) needs { std.Unsafe } {
-    fill_rect_px(fb, 0u64, 928u64, 576u64, 96u64, pix(0x0D0908u32), 576u64)
+    let footer_y = s.log_rows * 32u64
+    fill_rect_px(fb, 0u64, footer_y, s.fb_w, 96u64, pix(0x0D0908u32), s.fb_w)
     s.hit_split = 0u64
     let f_on = s.flash_key == 1u8 && s.flash_left > 0.0
     let m_on = s.flash_key == 2u8 && s.flash_left > 0.0
     let p_on = s.flash_key == 3u8 && s.flash_left > 0.0
 
-    // Quatre petits boutons côte à côte, sur une seule ligne au bas de l'écran :
-    // 134x68 px dans l'image (environ 91x46 px CSS sur un téléphone 390 px de large),
-    // donc touchables au pouce sans manger tout l'écran.
-    let by = 944u64
+    // Quatre petits boutons côte à côte, sur une seule ligne au bas de l'écran.
+    // Largeur adaptée à l'écran : (fb_w - marges 16 - 3 espaces de 8) / 4.
+    let by = footer_y + 16u64
     let bh = 68u64
-    let bw = 134u64
+    let bw = (s.fb_w - 40u64) / 4u64
+    let x0 = 8u64
+    let x1 = x0 + bw + 8u64
+    let x2 = x1 + bw + 8u64
+    let x3 = x2 + bw + 8u64
 
-    s.hit_f0 = 8u64
-    s.hit_f1 = 142u64
-    draw_mobile_button(fb, 8u64, by, bw, bh, "[f] remettre", "des logs", f_on, f_on)
+    s.hit_f0 = x0
+    s.hit_f1 = x0 + bw
+    draw_mobile_button(fb, s.fb_w, x0, by, bw, bh, "[f] remettre", "des logs", f_on, f_on)
 
-    s.hit_m0 = 150u64
-    s.hit_m1 = 284u64
+    s.hit_m0 = x1
+    s.hit_m1 = x1 + bw
     let mstate = if s.music_on { "on" } else { "off" }
-    draw_mobile_button(fb, 150u64, by, bw, bh, "[m] musique", mstate, m_on, s.music_on)
+    draw_mobile_button(fb, s.fb_w, x1, by, bw, bh, "[m] musique", mstate, m_on, s.music_on)
 
-    s.hit_p0 = 292u64
-    s.hit_p1 = 426u64
+    s.hit_p0 = x2
+    s.hit_p1 = x2 + bw
     let pstate = if s.paused { "figé" } else { "en cours" }
-    draw_mobile_button(fb, 292u64, by, bw, bh, "[p] pause", pstate, p_on, !s.paused)
+    draw_mobile_button(fb, s.fb_w, x2, by, bw, bh, "[p] pause", pstate, p_on, !s.paused)
 
-    s.hit_gh0 = 434u64
-    s.hit_gh1 = 568u64
-    draw_mobile_button(fb, 434u64, by, bw, bh, "[gh]", "GitHub", false, true)
+    s.hit_gh0 = x3
+    s.hit_gh1 = x3 + bw
+    draw_mobile_button(fb, s.fb_w, x3, by, bw, bh, "[gh]", "GitHub", false, true)
 
     // Pas de bouton plein écran sur mobile.
     s.hit_g0 = 0u64
@@ -1396,6 +1427,22 @@ pub fn c_init(seed: u32, pyear: u32, pmonth: u32, pday: u32, psod: u32, vw: u32,
         .Ok(h) => h,
         .Err(_) => 0u64,
     }
+}
+
+@export("p_fb_width")
+pub fn c_fb_width(h: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Page>(h) else { return 0u32 }
+    let r = s.fb_w.to_u32()
+    std.hot.box_put<Page>(h, move s)
+    r
+}
+
+@export("p_fb_height")
+pub fn c_fb_height(h: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Page>(h) else { return 0u32 }
+    let r = s.fb_h.to_u32()
+    std.hot.box_put<Page>(h, move s)
+    r
 }
 
 @export("p_clock")
@@ -1482,7 +1529,7 @@ pub fn c_click(h: u64, x: u32, y: u32) -> u32 {
     let .Some(s) = std.hot.try_box_take<Page>(h) else { return 0u32 }
     let px = x.to_u64()
     let py = y.to_u64()
-    let top = if s.mobile { 930u64 } else { 548u64 }
+    let top = if s.mobile { s.log_rows * 32u64 + 8u64 } else { s.log_rows * 16u64 }
     if py >= top {
         let upper = s.hit_split == 0u64 || py < s.hit_split
         let lower = s.hit_split == 0u64 || py >= s.hit_split
@@ -1528,7 +1575,7 @@ pub fn c_hover(h: u64, x: u32, y: u32) -> u32 {
     let .Some(s) = std.hot.try_box_take<Page>(h) else { return 0u32 }
     let px = x.to_u64()
     let py = y.to_u64()
-    let top = if s.mobile { 930u64 } else { 548u64 }
+    let top = if s.mobile { s.log_rows * 32u64 + 8u64 } else { s.log_rows * 16u64 }
     let r = 0u32
     if py >= top {
         let upper = s.hit_split == 0u64 || py < s.hit_split
