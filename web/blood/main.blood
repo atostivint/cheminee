@@ -583,12 +583,12 @@ fn make_log_line(text: str, level: u8, born: f64, seed: u64, width: u64) -> LogL
 
 fn Page.new(seed: u64, year: u64, month: u64, day: u64, sod: u64, vw: u64, vh: u64) -> Page {
     let blank = Cell { ch: 32u32, fg: 0xFFFFFFu32, bg: 0x000000u32, bold: false }
-    // Téléphone en portrait : grille étroite (36 colonnes), gros caractères 16x32,
-    // image 576x1024 et deux lignes de boutons tactiles en bas. Sinon : 128x36 sur 1024x576.
+    // Téléphone en portrait : grille étroite (36x29), gros caractères 16x32,
+    // image 576x1024 et quatre petits boutons tactiles alignés en bas. Sinon : 128x36 sur 1024x576.
     let mobile = vw <= 600u64 && vh > vw
     let cols = if mobile { 36u64 } else { COLS }
-    let rows = if mobile { 24u64 } else { ROWS }
-    let log_rows = if mobile { 24u64 } else { ROWS - 1u64 }
+    let rows = if mobile { 29u64 } else { ROWS }
+    let log_rows = if mobile { 29u64 } else { ROWS - 1u64 }
     let fb_w = if mobile { 576u64 } else { PIX_W }
     let fb_h = if mobile { 1024u64 } else { PIX_H }
     let cell_w = if mobile { 16u64 } else { 8u64 }
@@ -1340,40 +1340,46 @@ fn draw_mobile_button(fb: std.ffi.MutPtr<u32>, x: u64, y: u64, w: u64, h: u64, l
     let c2: u32 = if hot { 0xFFE08Au32 } else if lit { 0xFFD166u32 } else { 0x9A8577u32 }
     fill_rect_px(fb, x, y, w, h, pix(borderc), 576u64)
     fill_rect_px(fb, x + 2u64, y + 2u64, w - 4u64, h - 4u64, pix(fillc), 576u64)
-    let w1 = text_cols(l1) * 16u64
-    let w2 = text_cols(l2) * 16u64
+    // Texte compact : 8 px de large par caractère (sx=1), 16 px de haut (sy=2).
+    let w1 = text_cols(l1) * 8u64
+    let w2 = text_cols(l2) * 8u64
     let x1 = if w1 + 4u64 <= w { x + (w - w1) / 2u64 } else { x + 2u64 }
     let x2 = if w2 + 4u64 <= w { x + (w - w2) / 2u64 } else { x + 2u64 }
-    draw_text_px(fb, x1, y + 24u64, l1, c1, 2u64, 2u64, 576u64)
-    draw_text_px(fb, x2, y + 64u64, l2, c2, 2u64, 2u64, 576u64)
+    draw_text_px(fb, x1, y + 12u64, l1, c1, 1u64, 2u64, 576u64)
+    draw_text_px(fb, x2, y + 38u64, l2, c2, 1u64, 2u64, 576u64)
 }
 
 fn Page.mobile_footer(mut s: Page, fb: std.ffi.MutPtr<u32>) needs { std.Unsafe } {
-    fill_rect_px(fb, 0u64, 768u64, 576u64, 256u64, pix(0x0D0908u32), 576u64)
-    s.hit_split = 894u64
+    fill_rect_px(fb, 0u64, 928u64, 576u64, 96u64, pix(0x0D0908u32), 576u64)
+    s.hit_split = 0u64
     let f_on = s.flash_key == 1u8 && s.flash_left > 0.0
     let m_on = s.flash_key == 2u8 && s.flash_left > 0.0
     let p_on = s.flash_key == 3u8 && s.flash_left > 0.0
 
-    // Ligne 1 : toute la largeur, pour remettre des logs dans le feu.
+    // Quatre petits boutons côte à côte, sur une seule ligne au bas de l'écran :
+    // 134x68 px dans l'image (environ 91x46 px CSS sur un téléphone 390 px de large),
+    // donc touchables au pouce sans manger tout l'écran.
+    let by = 944u64
+    let bh = 68u64
+    let bw = 134u64
+
     s.hit_f0 = 8u64
-    s.hit_f1 = 568u64
-    draw_mobile_button(fb, 8u64, 780u64, 560u64, 108u64, "[f] remettre des logs", "dans le feu", f_on, f_on)
+    s.hit_f1 = 142u64
+    draw_mobile_button(fb, 8u64, by, bw, bh, "[f] remettre", "des logs", f_on, f_on)
 
-    // Ligne 2 : trois gros boutons côte à côte.
-    s.hit_m0 = 8u64
-    s.hit_m1 = 188u64
+    s.hit_m0 = 150u64
+    s.hit_m1 = 284u64
     let mstate = if s.music_on { "on" } else { "off" }
-    draw_mobile_button(fb, 8u64, 900u64, 180u64, 108u64, "[m] musique", mstate, m_on, s.music_on)
+    draw_mobile_button(fb, 150u64, by, bw, bh, "[m] musique", mstate, m_on, s.music_on)
 
-    s.hit_p0 = 198u64
-    s.hit_p1 = 378u64
+    s.hit_p0 = 292u64
+    s.hit_p1 = 426u64
     let pstate = if s.paused { "figé" } else { "en cours" }
-    draw_mobile_button(fb, 198u64, 900u64, 180u64, 108u64, "[p] pause", pstate, p_on, !s.paused)
+    draw_mobile_button(fb, 292u64, by, bw, bh, "[p] pause", pstate, p_on, !s.paused)
 
-    s.hit_gh0 = 388u64
+    s.hit_gh0 = 434u64
     s.hit_gh1 = 568u64
-    draw_mobile_button(fb, 388u64, 900u64, 180u64, 108u64, "[gh]", "GitHub", false, true)
+    draw_mobile_button(fb, 434u64, by, bw, bh, "[gh]", "GitHub", false, true)
 
     // Pas de bouton plein écran sur mobile.
     s.hit_g0 = 0u64
@@ -1476,7 +1482,7 @@ pub fn c_click(h: u64, x: u32, y: u32) -> u32 {
     let .Some(s) = std.hot.try_box_take<Page>(h) else { return 0u32 }
     let px = x.to_u64()
     let py = y.to_u64()
-    let top = if s.mobile { 768u64 } else { 548u64 }
+    let top = if s.mobile { 930u64 } else { 548u64 }
     if py >= top {
         let upper = s.hit_split == 0u64 || py < s.hit_split
         let lower = s.hit_split == 0u64 || py >= s.hit_split
@@ -1522,7 +1528,7 @@ pub fn c_hover(h: u64, x: u32, y: u32) -> u32 {
     let .Some(s) = std.hot.try_box_take<Page>(h) else { return 0u32 }
     let px = x.to_u64()
     let py = y.to_u64()
-    let top = if s.mobile { 768u64 } else { 548u64 }
+    let top = if s.mobile { 930u64 } else { 548u64 }
     let r = 0u32
     if py >= top {
         let upper = s.hit_split == 0u64 || py < s.hit_split
