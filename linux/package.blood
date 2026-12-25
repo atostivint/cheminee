@@ -1,0 +1,8 @@
+Package {
+    name: "cheminee_linux"
+    version: "0.1.0"
+    entry: "cheminee_linux.main"
+    ffi: Ffi {
+        symbols: ["system", "read", "fcntl"]
+    }
+}

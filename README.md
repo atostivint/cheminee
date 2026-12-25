@@ -36,7 +36,12 @@ python -m http.server 8765
 
 Mêmes commandes, en cliquable dans le bandeau : `[f]` remettre des logs dans le feu, `[m]` musique, `[p]` pause, `[gh]` ouvrir le dépôt GitHub, plein écran. Un clic dans le feu déclenche aussi une flambée.
 
-## Exécutable Windows
+## Exécutables (Blood)
 
-`cheminee.exe` (ou `jouer.cmd`) lance la version terminal Blood directement dans la console Windows : logs, feu de bois, bandeau, musique MIDI et craquements. Rien d'autre à installer.
+- **Windows** : `cheminee.exe` (ou `jouer.cmd`) — terminal Blood natif (console Windows + son).
+- **Linux ARM64** : `burning-logs-linux-arm64` — portage POSIX Blood pur (terminal ANSI 24 bits, logs, feu, MIDI ; pas encore de son).
+- **macOS / BSD** : non fournis pour l'instant.
 
+Les deux binaires sont dans les releases GitHub : **https://github.com/atostivint/cheminee/releases** (remplacer par le bon lien ci-dessous).
+
+Dépôt : **https://github.com/atostivint/cheminee**

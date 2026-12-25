@@ -66,11 +66,14 @@ Copy-Item -Force cheminee.wasm ..\cheminee.wasm
 - Open Graph / Twitter : `web/og.png` (1200×630) + balises `og:image`, `og:title` etc. dans `web/index.html` ; URL absolues vers `https://cheminee.tostivint.bzh`.
 - Vérification conseillée après modification du wasm : test Node sur les exports (`p_state`, `p_burst_ms`, `p_take_git`, `p_hover`) + Edge headless via CDP (clavier f/m/p, clic sur les boutons du bandeau, `window.open` pour `[gh]`).
 
-## Exécutables : état des lieux (2026-12-26)
+## Exécutables Blood (2026-12-26)
 
-- Demande d'Alexandre : tout doit rester en Blood, les exécutables doivent tourner directement dans le terminal (pas de serveur local, pas de navigateur, pas de Go). Le lanceur Go et la release v1.0.0 ont été retirés.
-- Blood 0.0.19 sur cette machine : cible native Windows OK (`cheminee.exe`), cibles Linux/macOS présentes mais cross-link impossible sans sysroots (crt/libc/SDK), FreeBSD/OpenBSD/NetBSD ne sont pas des cibles Blood. Fournir des binaires Blood Linux/macOS/BSD demanderait de compiler sur chaque OS avec un Blood natif (et un port POSIX du terminal, `main.blood` étant Win32/WinMM). Le `[dl]` du site a été retiré en attendant.
-- Nouveaux incidents de corruption dans `gen_event` (terminal et web), kinds 34..42 sur 43 : MCE/ECC RAM (kernel), checksum ZFS, métadonnées EXT4, page PostgreSQL corrompue, objets Git corrompus, I/O disque/XFS (kernel), SQLite malformée, kernel panic Machine Check (RAM), checksum Btrfs. Modes : kernel 2 pour 34/39/41, bloc 1 pour 35/36/37/38/40/42.
+- Windows : `cheminee.exe` (Blood 0.0.19, Win32/WinMM) — terminal direct avec son.
+- Linux ARM64 : source dans `linux/` (`package.blood` entry `cheminee_linux.main`, `main.blood`, `midi.blood`), portage POSIX du terminal : couche console `stty raw -echo` / `stty size` / lecture clavier non bloquante via libc (`Posix.system/read/fcntl`), sortie ANSI 24 bits (`encode_frame` réutilisé), moteur logs/combustion/MIDI repris du terminal Windows. Pas de son sur Linux pour l'instant (audio WinMM retiré). Le paquet `Ffi { symbols: ["system","read","fcntl"] }`.
+- Compilation Linux (sur la session CUA `oracle-cua`, Ubuntu aarch64, Blood 0.0.23 installé dans `/var/lib/hermes-agent/.blood/bin`, clang/lld 18 installés par apt) :
+  `export PATH=/var/lib/hermes-agent/.blood/bin:$PATH; cd /var/lib/hermes-agent/cheminee-linux && blood build --release -o cheminee-linux-arm64` (les sources locales `linux/` + `music/` y sont uploadées via CUA). Binaire ~607 Ko, testé sur Oracle : `--out` 1 frame OK, `--frames 3` live OK sans stderr.
+- macOS : désactivé (pas d'accès machine, pas de SDK). Linux x86_64 : cross-build depuis Oracle non finalisé (timeout) ; les binaires publiés sont Windows x64 et Linux ARM64.
+- Release GitHub `v1.0.0` : `burning-logs-windows-amd64.exe` (= cheminee.exe) et `burning-logs-linux-arm64`. Pas de lanceur Go, pas de serveur.
 
 ## Crédits musique
 
