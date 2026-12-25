@@ -1,3 +1,63 @@
 This is a Blood package (`package.blood` + `.blood` files).
 Run `blood guide` for syntax/laws, `blood guide std` for typed stdlib signatures, and `blood guide list` for all topics.
 Run `blood check` and `blood test` after edits (both auto-sync disk).
+
+# Notes techniques (terminal + site web)
+
+## Dépôt
+
+Un seul dépôt : `C:\Users\elekt\Projets\cheminee` → https://github.com/atostivint/cheminee (branche `main`).
+Les README sont volontairement simples (vœux + comment lancer) ; les instructions techniques vivent ici.
+
+- Terminal : `main.blood`, `midi.blood`, `package.blood`, `music/*.mid`, `preview.png`, `cheminee.mp4`, `tools/record_video.py`, `jouer.cmd`.
+- Site web : `web/` (Blood compilé en wasm32-unknown-unknown), `web/CNAME` = `cheminee.tostivint.bzh`, `web/.nojekyll`, `web/og.png` (Open Graph 1200×630), `web/music/*.mid`, `web/blood/`.
+
+## Terminal (Windows, Blood 0.0.19)
+
+```powershell
+blood check
+blood lint
+blood test
+blood build
+.\cheminee.exe
+```
+
+- 10 tests Blood. FFI Win32 + WinMM (`PlaySoundA`), WAV 16 bits mono 22 050 Hz (~3 min 22, ~8,9 Mo) écrit dans `%TEMP%\cheminee-carols.wav` puis bouclé.
+- Options : `--playlist`, `--midi FICHIER`, `--music DOSSIER`, `--no-music`, `--frames N`, `--warm S`, `--seed N`, `--width/--height`, `--out FICHIER`, `--wav-out FICHIER`.
+- MIDI lus à l'exécution dans `music/` (tri alphabétique) ; `midi.blood` est un parseur SMF pur Blood.
+- Logs : 34 modèles d'incidents en anglais ; modes ligne simple / bloc atomique / flux kernel (`event_mode_for`). Flambée `f` : `burst_left = 4.6`, drain des pauses ×3.2, frappe ×1.6, pauses de blocs ×0.3 ; aussi auto toutes ~24–32 s.
+- Bandeau : horloge locale, « Joyeux Noël et bon réveillon à vous », `[f]` `[m]` `[p]` `[q]` ; s'adapte aux terminaux étroits.
+- `cheminee.mp4` : 30 s, 1280×720, 24 i/s, H.264+AAC, enregistrée via ConPTY par `tools/record_video.py` (nécessite pywinpty, Pillow, fonttools, ffmpeg).
+- Le projet voisin `C:\Users\elekt\Projets\crashworks` (feu d'artifice de logs) est conservé à part.
+
+## Site web (Burning Logs)
+
+- `web/index.html` : canvas 1024×576 + mince fil JS (charger `cheminee.wasm`, copier l'image, transmettre clavier/souris, brancher l'audio). Tout le visible et l'audio sont exécutés par le wasm Blood.
+- `web/blood/main.blood` : logs, combustion, glitchs, bandeau, clics/clavier, rendu RVBA, synthèse audio temps réel (44 100 Hz, ScriptProcessor 4096).
+- `web/blood/midi_data.blood` : six MIDI embarqués en octets (983 notes, ~202,2 s en boucle) ; `web/blood/font_data.blood` : police 8×8 (font8x8 domaine public, ASCII + latin étendu + blocs).
+- Exports : `p_init(seed, an, mois, jour, secondes_du_jour) -> handle u64`, `p_clock`, `p_frame(h, ptr_image, dt_us)`, `p_key(h, code)` (f=102, m=109, p=112, espace=32), `p_click(h, x, y)`, `p_hover(h, x, y)` (1 f, 2 m, 3 p, 4 gh, 5 plein écran), `p_take_fs`, `p_take_git`, `p_music_on`, `p_audio(h, ptr, frames)`, `p_audio_reset`, sondes `p_state`, `p_scroll`, `p_lines`, `p_burst_ms`, `p_flash`, `p_time_ms`, `p_events`, `p_total_ms`.
+- Bouton `[gh]` : uniquement web ; `p_take_git` → JS ouvre `https://github.com/atostivint/cheminee` (`_blank`, `noopener,noreferrer`).
+- Le bandeau utilise des espaces de 1 cellule entre commandes ; quand musique + pause sont actifs, le libellé `f` passe en version courte « + de logs ».
+
+### Reconstruire le wasm
+
+```powershell
+cd C:\Users\elekt\Projets\cheminee\web\blood
+blood check
+blood build cheminee --target wasm32-unknown-unknown --emit cdylib -o cheminee.wasm
+Copy-Item -Force cheminee.wasm ..\cheminee.wasm
+```
+
+(`blood build` sans nom de package échoue ; utiliser `blood build cheminee`. Les `provide { std.Unsafe }` ne sont acceptés que dans les fonctions `@export` pub ; le buffer image est alloué côté JS par `blood_alloc` et passé en `u32`.)
+
+### Déploiement
+
+- GitHub Pages en mode **GitHub Actions** : `.github/workflows/pages.yml` publie le dossier `web/` à chaque push sur `main` touchant `web/**` (ou `workflow_dispatch`). L'API Pages n'accepte que `/` ou `/docs` comme source de branche, d'où le workflow.
+- Pages configuré avec `build_type=workflow`, `cname=cheminee.tostivint.bzh`, HTTPS non encore forcé (certificat à émettre après DNS).
+- DNS attendu : CNAME `cheminee` → `atostivint.github.io`. Actuellement `*.tostivint.bzh` (wildcard A) pointe vers `92.167.225.150` (Yunohost), donc `cheminee.tostivint.bzh` tombe encore sur Yunohost et `atostivint.github.io/cheminee/` redirige vers ce domaine. Une fois le CNAME en place : attendre le certificat puis `gh api -X PUT repos/atostivint/cheminee/pages -F https_enforced=true`.
+- Open Graph / Twitter : `web/og.png` (1200×630) + balises `og:image`, `og:title` etc. dans `web/index.html` ; URL absolues vers `https://cheminee.tostivint.bzh`.
+- Vérification conseillée après modification du wasm : test Node sur les exports (`p_state`, `p_burst_ms`, `p_take_git`, `p_hover`) + Edge headless via CDP (clavier f/m/p, clic sur les boutons du bandeau, `window.open` pour `[gh]`).
+
+## Crédits musique
+
+Voir `music/SOURCES.md` et `web/music/SOURCES.md` (MIDI de Noël domaine public / libres, synthétisés par Blood ; aucun fichier audio téléchargé).
