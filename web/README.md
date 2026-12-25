@@ -74,6 +74,7 @@ cheminee.wasm           page entière compilée depuis Blood (logs, feu, bandeau
 CNAME                   cheminee.tostivint.bzh
 .nojekyll               pour GitHub Pages
 preview.png             capture du site
+og.png                  image d'aperçu Open Graph / Twitter (1200×630) pour les partages
 music/*.mid             six MIDI de Noël (copies lisibles ; aussi embarqués dans blood/midi_data.blood)
 music/SOURCES.md        URLs, crédits, licences
 blood/package.blood     manifeste Blood (cible wasm32-unknown-unknown, exports p_*)
