@@ -595,7 +595,7 @@ fn Page.new(seed: u64, year: u64, month: u64, day: u64, sod: u64, vw: u64, vh: u
     let cell_h = if mobile { 32u64 } else { 16u64 }
     let fb_w = cols * cell_w
     let target_h = (vh * fb_w) / vw
-    let footer_px = if mobile { 96u64 } else { 16u64 }
+    let footer_px = if mobile { 112u64 } else { 16u64 }
     let avail = if target_h > footer_px { target_h - footer_px } else { cell_h }
     let log_rows = avail / cell_h
     if log_rows < 12u64 { log_rows = 12u64 }
@@ -710,9 +710,10 @@ fn Page.draw_footer_controls(mut s: Page, x0: u64, y: u64, mode: u8, bg: u32) ->
 fn Page.draw_footer(mut s: Page) {
     let bg = FOOTER_BG
     let y = s.log_rows
-    let g_full = "Joyeux Noël et bon réveillon à vous"
-    let g_mid = "Joyeux Noël et bon réveillon !"
-    let g_short = "Joyeux Noël !"
+    let g_full = "Joyeux Noël et bon réveillon à tous mes amis et à ma famille, et une bonne année 2027 !"
+    let g_mid = "Joyeux Noël, bon réveillon, bonne année 2027 à mes amis, ma famille"
+    let g_short = "Joyeux Noël, bon réveillon, bonne année 2027 !"
+    let g_tiny = "Joyeux Noël et bonne année 2027 !"
 
     s.hit_f0 = 0u64
     s.hit_f1 = 0u64
@@ -749,6 +750,8 @@ fn Page.draw_footer(mut s: Page) {
         greet = g_mid
     } else if 1u64 + clk_w + sep_w + text_cols(g_short) + sep_w + cw_short + 1u64 <= s.cols {
         greet = g_short
+    } else if 1u64 + clk_w + sep_w + text_cols(g_tiny) + sep_w + cw_short + 1u64 <= s.cols {
+        greet = g_tiny
     } else {
         has_greet = false
     }
@@ -1360,6 +1363,40 @@ fn draw_text_px(fb: std.ffi.MutPtr<u32>, x0: u64, y0: u64, text: str, fg: u32, s
     }
 }
 
+fn draw_text_window_px(fb: std.ffi.MutPtr<u32>, x0: u64, y0: u64, text: str, fg: u32, sx: u64, sy: u64, fb_w: u64, max_chars: u64, shift: u64) needs { std.Unsafe } {
+    let fgp = pix(fg)
+    let total = text_cols(text)
+    let start_x = if total <= max_chars { x0 + ((max_chars - total) * 8u64 * sx) / 2u64 } else { x0 }
+    let idx = 0u64
+    let shown = 0u64
+    let x = start_x
+    for c in text.chars() {
+        if idx >= shift && shown < max_chars {
+            let cp: u32 = c
+            if cp != 32u32 {
+                for gy in 0..8u64 {
+                    let bits = glyph_row(cp, gy)
+                    if bits != 0u32 {
+                        for gx in 0..8u64 {
+                            if (bits & (1u32 << gx.to_u32())) != 0u32 {
+                                for dy in 0..sy {
+                                    let rowbase = (y0 + gy * sy + dy) * fb_w + x + gx * sx
+                                    for dx in 0..sx {
+                                        fb.write_at(rowbase + dx, fgp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            x += 8u64 * sx
+            shown += 1u64
+        }
+        idx += 1u64
+    }
+}
+
 fn draw_mobile_button(fb: std.ffi.MutPtr<u32>, fb_w: u64, x: u64, y: u64, w: u64, h: u64, l1: str, l2: str, hot: bool, lit: bool) needs { std.Unsafe } {
     let fillc: u32 = if hot { 0x4A2410u32 } else { 0x1D120Eu32 }
     let borderc: u32 = if hot { 0xFFD166u32 } else if lit { 0xB86A38u32 } else { 0x523A2Eu32 }
@@ -1378,15 +1415,26 @@ fn draw_mobile_button(fb: std.ffi.MutPtr<u32>, fb_w: u64, x: u64, y: u64, w: u64
 
 fn Page.mobile_footer(mut s: Page, fb: std.ffi.MutPtr<u32>) needs { std.Unsafe } {
     let footer_y = s.log_rows * 32u64
-    fill_rect_px(fb, 0u64, footer_y, s.fb_w, 96u64, pix(0x0D0908u32), s.fb_w)
+    fill_rect_px(fb, 0u64, footer_y, s.fb_w, 112u64, pix(0x0D0908u32), s.fb_w)
     s.hit_split = 0u64
     let f_on = s.flash_key == 1u8 && s.flash_left > 0.0
     let m_on = s.flash_key == 2u8 && s.flash_left > 0.0
     let p_on = s.flash_key == 3u8 && s.flash_left > 0.0
 
+    // Message personnel au-dessus des boutons. S'il est plus long que l'écran,
+    // il défile doucement (marquee) pour être lu en entier.
+    let msg = "Joyeux Noël et bon réveillon à tous mes amis et à ma famille, et une bonne année 2027 !"
+    let max_chars = (s.fb_w - 16u64) / 16u64
+    let total = text_cols(msg)
+    let shift = 0u64
+    if total > max_chars {
+        let cycle = total + 10u64
+        shift = (s.time * 7.0).to_u64() % cycle
+    }
+    draw_text_window_px(fb, 8u64, footer_y + 6u64, msg, 0xFFE8C2u32, 2u64, 2u64, s.fb_w, max_chars, shift)
+
     // Quatre petits boutons côte à côte, sur une seule ligne au bas de l'écran.
-    // Largeur adaptée à l'écran : (fb_w - marges 16 - 3 espaces de 8) / 4.
-    let by = footer_y + 16u64
+    let by = footer_y + 30u64
     let bh = 68u64
     let bw = (s.fb_w - 40u64) / 4u64
     let x0 = 8u64
@@ -1529,7 +1577,7 @@ pub fn c_click(h: u64, x: u32, y: u32) -> u32 {
     let .Some(s) = std.hot.try_box_take<Page>(h) else { return 0u32 }
     let px = x.to_u64()
     let py = y.to_u64()
-    let top = if s.mobile { s.log_rows * 32u64 + 8u64 } else { s.log_rows * 16u64 }
+    let top = if s.mobile { s.log_rows * 32u64 + 24u64 } else { s.log_rows * 16u64 }
     if py >= top {
         let upper = s.hit_split == 0u64 || py < s.hit_split
         let lower = s.hit_split == 0u64 || py >= s.hit_split
@@ -1575,7 +1623,7 @@ pub fn c_hover(h: u64, x: u32, y: u32) -> u32 {
     let .Some(s) = std.hot.try_box_take<Page>(h) else { return 0u32 }
     let px = x.to_u64()
     let py = y.to_u64()
-    let top = if s.mobile { s.log_rows * 32u64 + 8u64 } else { s.log_rows * 16u64 }
+    let top = if s.mobile { s.log_rows * 32u64 + 24u64 } else { s.log_rows * 16u64 }
     let r = 0u32
     if py >= top {
         let upper = s.hit_split == 0u64 || py < s.hit_split

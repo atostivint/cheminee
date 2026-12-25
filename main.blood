@@ -1434,9 +1434,10 @@ fn Sim.draw_footer_controls(mut s: Sim, x0: u64, y: u64, mode: u8, bg: u32) -> u
 fn Sim.draw_footer(mut s: Sim) {
     let bg = FOOTER_BG
     let y = s.log_rows
-    let g_full = "Joyeux Noël et bon réveillon à vous"
-    let g_mid = "Joyeux Noël et bon réveillon !"
-    let g_short = "Joyeux Noël !"
+    let g_full = "Joyeux Noël et bon réveillon à tous mes amis et à ma famille, et une bonne année 2027 !"
+    let g_mid = "Joyeux Noël, bon réveillon, bonne année 2027 à mes amis, ma famille"
+    let g_short = "Joyeux Noël, bon réveillon, bonne année 2027 mes amis !"
+    let g_tiny = "Joyeux Noël et bonne année 2027 !"
     let c_full = "[f] remettre des logs dans le feu  [m] musique  [p] pause  [q] quitter"
     let c_mid = "[f] + de logs  [m] musique  [p] pause  [q] quitter"
     let c_short = "[f] + de logs  [m] musique  [q] quitter"
@@ -1454,6 +1455,7 @@ fn Sim.draw_footer(mut s: Sim) {
     let w_full = 1u64 + clk_w + sep_w + text_cols(g_full) + sep_w + text_cols(c_full) + 1u64
     let w_gmid_cmid = 1u64 + clk_w + sep_w + text_cols(g_mid) + sep_w + text_cols(c_mid) + 1u64
     let w_short_cmid = 1u64 + clk_w + sep_w + text_cols(g_short) + sep_w + text_cols(c_mid) + 1u64
+    let w_tiny_cmid = 1u64 + clk_w + sep_w + text_cols(g_tiny) + sep_w + text_cols(c_mid) + 1u64
     if w_full <= s.cols {
         greet = g_full
         cmode = 0u8
@@ -1468,6 +1470,10 @@ fn Sim.draw_footer(mut s: Sim) {
         ctrl_w = text_cols(c_mid)
     } else if w_short_cmid <= s.cols {
         greet = g_short
+        cmode = 1u8
+        ctrl_w = text_cols(c_mid)
+    } else if w_tiny_cmid <= s.cols {
+        greet = g_tiny
         cmode = 1u8
         ctrl_w = text_cols(c_mid)
     }
