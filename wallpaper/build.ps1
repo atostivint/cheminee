@@ -18,9 +18,9 @@ $adapterTag = '<script src="adapter.js"></script>' + [Environment]::NewLine + ' 
 $html = $rx.Replace($html, ('$1' + $adapterTag), 1)
 
 # 2) Resolution interne plafonnee (qualite) au moment de p_init.
-$oldInit = 'ex.p_init(seed, c[0], c[1], c[2], c[3], window.innerWidth, window.innerHeight);'
+$oldInit = 'h = ex.p_init(seed, c[0], c[1], c[2], c[3], window.innerWidth, window.innerHeight);'
 if (-not $html.Contains($oldInit)) { throw 'index.html : appel p_init introuvable' }
-$newInit = 'var __q = (typeof window.__chemineeQuality === ''number'' && window.__chemineeQuality > 0) ? window.__chemineeQuality : 1; ex.p_init(seed, c[0], c[1], c[2], c[3], Math.max(1, Math.round(window.innerWidth * __q)), Math.max(1, Math.round(window.innerHeight * __q)));'
+$newInit = 'var __q = (typeof window.__chemineeQuality === ''number'' && window.__chemineeQuality > 0) ? window.__chemineeQuality : 1; h = ex.p_init(seed, c[0], c[1], c[2], c[3], Math.max(1, Math.round(window.innerWidth * __q)), Math.max(1, Math.round(window.innerHeight * __q)));'
 $html = $html.Replace($oldInit, $newInit)
 
 [IO.File]::WriteAllText((Join-Path $dest 'index.html'), $html, (New-Object System.Text.UTF8Encoding($false)))

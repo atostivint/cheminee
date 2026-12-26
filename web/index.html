@@ -220,7 +220,7 @@
       var hid = ex.p_hover(h, p[0], p[1]);
       if (hid === hoverId) return;
       hoverId = hid;
-      var titles = ['', 'Remettre des logs dans le feu (f)', 'Musique on/off (m) - les craquements restent', 'Pause / reprendre (p)', 'Ouvrir le dépôt GitHub', 'Plein écran', 'Télécharger les exécutables (Windows, Linux, macOS, BSD)', 'Cliquer', 'Français / English (l)'];
+      var titles = ['', 'Remettre des logs dans le feu (f)', 'Musique on/off (m) - les craquements restent', 'Pause / reprendre (p)', 'Ouvrir le dépôt GitHub', 'Plein écran', 'Télécharger les exécutables (Windows, Linux, macOS, BSD)', 'Cliquer', 'Français / English / Español (l)'];
       canvas.style.cursor = hid >= 1 ? 'pointer' : 'default';
       canvas.title = titles[hid] || '';
     });

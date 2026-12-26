@@ -791,15 +791,17 @@ fn Page.draw_footer_controls(mut s: Page, x0: u64, y: u64, mode: u8, bg: u32) ->
     let f_on = s.flash_key == 1u8 && s.flash_left > 0.0
     let m_on = s.flash_key == 2u8 && s.flash_left > 0.0
     let p_on = s.flash_key == 3u8 && s.flash_left > 0.0
-    let en = s.lang == 1u8
+    let lg = s.lang
     let x = x0
 
     s.hit_f0 = x * 8u64
     x = s.put(x, y, "[f]", if f_on { hot } else { keycol }, bg, true)
-    let flabel = if mode == 0u8 {
-        if en { " add logs to the fire" } else { " remettre des logs dans le feu" }
+    let flabel = if lg == 2u8 {
+        if mode == 0u8 { " añadir logs al fuego" } else { " + logs" }
+    } else if lg == 1u8 {
+        if mode == 0u8 { " add logs to the fire" } else { " + logs" }
     } else {
-        if en { " + logs" } else { " + de logs" }
+        if mode == 0u8 { " remettre des logs dans le feu" } else { " + de logs" }
     }
     x = s.put(x, y, flabel, if f_on { 0xFFF0D8u32 } else { dim }, bg, f_on)
     s.hit_f1 = x * 8u64
@@ -807,7 +809,9 @@ fn Page.draw_footer_controls(mut s: Page, x0: u64, y: u64, mode: u8, bg: u32) ->
 
     s.hit_m0 = x * 8u64
     x = s.put(x, y, "[m]", if m_on { hot } else { keycol }, bg, true)
-    let mlabel = if en {
+    let mlabel = if lg == 2u8 {
+        if s.music_on { " musica on" } else { " musica off" }
+    } else if lg == 1u8 {
         if s.music_on { " music on" } else { " music off" }
     } else {
         if s.music_on { " musique on" } else { " musique off" }
@@ -818,7 +822,9 @@ fn Page.draw_footer_controls(mut s: Page, x0: u64, y: u64, mode: u8, bg: u32) ->
 
     s.hit_p0 = x * 8u64
     x = s.put(x, y, "[p]", if p_on { hot } else { keycol }, bg, true)
-    let plabel = if en {
+    let plabel = if lg == 2u8 {
+        if s.paused { " reanudar" } else { " pausa" }
+    } else if lg == 1u8 {
         if s.paused { " resume" } else { " pause" }
     } else {
         if s.paused { " reprendre" } else { " pause" }
@@ -827,9 +833,10 @@ fn Page.draw_footer_controls(mut s: Page, x0: u64, y: u64, mode: u8, bg: u32) ->
     s.hit_p1 = x * 8u64
     x = s.put(x, y, " ", bg, bg, false)
 
-    // Bouton de langue : [en] quand on est en français, [fr] quand on est en anglais.
+    // Bouton de langue : affiche la langue suivante ([en] -> [es] -> [fr]).
     s.hit_lg0 = x * 8u64
-    x = s.put(x, y, if en { "[fr]" } else { "[en]" }, keycol, bg, true)
+    let lgbtn = if lg == 0u8 { "[en]" } else if lg == 1u8 { "[es]" } else { "[fr]" }
+    x = s.put(x, y, lgbtn, keycol, bg, true)
     s.hit_lg1 = x * 8u64
     x = s.put(x, y, " ", bg, bg, false)
 
@@ -847,13 +854,13 @@ fn Page.draw_footer_controls(mut s: Page, x0: u64, y: u64, mode: u8, bg: u32) ->
 fn Page.draw_footer(mut s: Page) {
     let bg = FOOTER_BG
     let y = s.log_rows
-    let en = s.lang == 1u8
-    let g_full = if en { "To my friends, my family, my colleagues and you who are on this page, I wish you a happy holiday season and a wonderful New Year!" } else { "À mes amis, à ma famille, mes collègues et vous qui êtes sur cette page, je vous souhaite un bon réveillon et de bonnes fêtes de fin d'année !" }
-    let g_a = if en { "To my friends, my family, my colleagues and you who are on this page, happy holidays and a wonderful New Year!" } else { "À mes amis, à ma famille, mes collègues et vous qui êtes sur cette page, bon réveillon et bonnes fêtes de fin d'année !" }
-    let g_mid = if en { "To my friends, my family, my colleagues and you, happy holidays and a wonderful New Year!" } else { "À mes amis, à ma famille, mes collègues et vous, bon réveillon et bonnes fêtes de fin d'année !" }
-    let g_short = if en { "To my friends, my family, my colleagues and you, happy holidays!" } else { "À mes amis, ma famille, mes collègues et vous, bon réveillon et bonnes fêtes !" }
-    let g_b = if en { "Happy holidays to my friends, family and colleagues!" } else { "À mes amis, ma famille, mes collègues et vous, bonnes fêtes !" }
-    let g_tiny = if en { "Happy holidays and best wishes!" } else { "Bon réveillon et bonnes fêtes !" }
+    let lg = s.lang
+    let g_full = if lg == 2u8 { "A mis amigos, a mi familia, a mis colegas y a usted que está en esta página: ¡feliz Navidad, feliz Nochevieja y próspero Año Nuevo!" } else if lg == 1u8 { "To my friends, my family, my colleagues and you who are on this page, I wish you a happy holiday season and a wonderful New Year!" } else { "À mes amis, à ma famille, mes collègues et vous qui êtes sur cette page, je vous souhaite un bon réveillon et de bonnes fêtes de fin d'année !" }
+    let g_a = if lg == 2u8 { "A mis amigos, a mi familia, a mis colegas y a usted que está en esta página: ¡felices fiestas y próspero Año Nuevo!" } else if lg == 1u8 { "To my friends, my family, my colleagues and you who are on this page, happy holidays and a wonderful New Year!" } else { "À mes amis, à ma famille, mes collègues et vous qui êtes sur cette page, bon réveillon et bonnes fêtes de fin d'année !" }
+    let g_mid = if lg == 2u8 { "A mis amigos, a mi familia, a mis colegas y a usted: ¡feliz Navidad, feliz Nochevieja y próspero Año Nuevo!" } else if lg == 1u8 { "To my friends, my family, my colleagues and you, happy holidays and a wonderful New Year!" } else { "À mes amis, à ma famille, mes collègues et vous, bon réveillon et bonnes fêtes de fin d'année !" }
+    let g_short = if lg == 2u8 { "A mis amigos, mi familia, mis colegas y usted: ¡feliz Navidad y próspero Año Nuevo!" } else if lg == 1u8 { "To my friends, my family, my colleagues and you, happy holidays!" } else { "À mes amis, ma famille, mes collègues et vous, bon réveillon et bonnes fêtes !" }
+    let g_b = if lg == 2u8 { "¡Feliz Navidad y próspero Año Nuevo a todos!" } else if lg == 1u8 { "Happy holidays to my friends, family and colleagues!" } else { "À mes amis, ma famille, mes collègues et vous, bonnes fêtes !" }
+    let g_tiny = if lg == 2u8 { "¡Felices fiestas y próspero Año Nuevo!" } else if lg == 1u8 { "Happy holidays and best wishes!" } else { "Bon réveillon et bonnes fêtes !" }
 
     s.hit_f0 = 0u64
     s.hit_f1 = 0u64
@@ -876,18 +883,22 @@ fn Page.draw_footer(mut s: Page) {
     let sep = "  ·  "
     let sep_w = 5u64
 
-    let mlabel = if en {
+    let mlabel = if lg == 2u8 {
+        if s.music_on { " musica on" } else { " musica off" }
+    } else if lg == 1u8 {
         if s.music_on { " music on" } else { " music off" }
     } else {
         if s.music_on { " musique on" } else { " musique off" }
     }
-    let plabel = if en {
+    let plabel = if lg == 2u8 {
+        if s.paused { " reanudar" } else { " pausa" }
+    } else if lg == 1u8 {
         if s.paused { " resume" } else { " pause" }
     } else {
         if s.paused { " reprendre" } else { " pause" }
     }
-    let ffull = if en { " add logs to the fire" } else { " remettre des logs dans le feu" }
-    let fshort = if en { " + logs" } else { " + de logs" }
+    let ffull = if lg == 2u8 { " añadir logs al fuego" } else if lg == 1u8 { " add logs to the fire" } else { " remettre des logs dans le feu" }
+    let fshort = if lg == 2u8 { " + logs" } else if lg == 1u8 { " + logs" } else { " + de logs" }
     let cw_full = 3u64 + text_cols(ffull) + 1u64 + 3u64 + text_cols(mlabel) + 1u64 + 3u64 + text_cols(plabel) + 1u64 + 4u64 + 1u64 + 4u64 + 1u64 + 3u64
     let cw_short = 3u64 + text_cols(fshort) + 1u64 + 3u64 + text_cols(mlabel) + 1u64 + 3u64 + text_cols(plabel) + 1u64 + 4u64 + 1u64 + 4u64 + 1u64 + 3u64
 
@@ -1504,7 +1515,7 @@ fn Page.toggle_pause(mut s: Page) {
 }
 
 fn Page.toggle_lang(mut s: Page) {
-    if s.lang == 0u8 { s.lang = 1u8 } else { s.lang = 0u8 }
+    s.lang = (s.lang + 1u8) % 3u8
 }
 
 // ---------------------------------------------------------------------------
@@ -1615,7 +1626,10 @@ fn Page.mobile_footer(mut s: Page, fb: std.ffi.MutPtr<u32>) needs { std.Unsafe }
     let en = s.lang == 1u8
 
     // Message personnel au-dessus des boutons (marquee s'il dépasse la largeur).
-    let msg = if en {
+    let lg = s.lang
+    let msg = if lg == 2u8 {
+        "A mis amigos, a mi familia, a mis colegas y a usted que está en esta página: ¡feliz Navidad, feliz Nochevieja y próspero Año Nuevo!"
+    } else if lg == 1u8 {
         "To my friends, my family, my colleagues and you who are on this page, I wish you a happy holiday season and a wonderful New Year!"
     } else {
         "À mes amis, à ma famille, mes collègues et vous qui êtes sur cette page, je vous souhaite un bon réveillon et de bonnes fêtes de fin d'année !"
@@ -1641,29 +1655,31 @@ fn Page.mobile_footer(mut s: Page, fb: std.ffi.MutPtr<u32>) needs { std.Unsafe }
 
     s.hit_f0 = x0
     s.hit_f1 = x0 + bw
-    let fl1 = if en { "[f] add" } else { "[f] remettre" }
-    let fl2 = if en { "logs" } else { "des logs" }
+    let fl1 = if lg == 2u8 { "[f] añadir" } else if lg == 1u8 { "[f] add" } else { "[f] remettre" }
+    let fl2 = if lg == 2u8 { "logs" } else if lg == 1u8 { "logs" } else { "des logs" }
     draw_mobile_button(fb, s.fb_w, x0, by, bw, bh, fl1, fl2, f_on, f_on)
 
     s.hit_m0 = x1
     s.hit_m1 = x1 + bw
     let mstate = if s.music_on { "on" } else { "off" }
-    let ml1 = if en { "[m] music" } else { "[m] musique" }
+    let ml1 = if lg == 2u8 { "[m] música" } else if lg == 1u8 { "[m] music" } else { "[m] musique" }
     draw_mobile_button(fb, s.fb_w, x1, by, bw, bh, ml1, mstate, m_on, s.music_on)
 
     s.hit_p0 = x2
     s.hit_p1 = x2 + bw
-    let pstate = if en {
+    let pstate = if lg == 2u8 {
+        if s.paused { "en pausa" } else { "en marcha" }
+    } else if lg == 1u8 {
         if s.paused { "paused" } else { "running" }
     } else {
         if s.paused { "figé" } else { "en cours" }
     }
-    draw_mobile_button(fb, s.fb_w, x2, by, bw, bh, "[p] pause", pstate, p_on, !s.paused)
+    draw_mobile_button(fb, s.fb_w, x2, by, bw, bh, "[p] pausa", pstate, p_on, !s.paused)
 
     s.hit_lg0 = x3
     s.hit_lg1 = x3 + bw
-    let lgl1 = if en { "[fr]" } else { "[en]" }
-    let lgl2 = if en { "français" } else { "English" }
+    let lgl1 = if lg == 0u8 { "[en]" } else if lg == 1u8 { "[es]" } else { "[fr]" }
+    let lgl2 = if lg == 0u8 { "English" } else if lg == 1u8 { "español" } else { "français" }
     draw_mobile_button(fb, s.fb_w, x3, by, bw, bh, lgl1, lgl2, false, true)
 
     s.hit_gh0 = x4

@@ -1365,54 +1365,62 @@ fn Sim.draw_footer_controls(mut s: Sim, x0: u64, y: u64, mode: u8, bg: u32) -> u
     let f_on = s.flash_key == 1u8 && s.flash_left > 0.0
     let m_on = s.flash_key == 2u8 && s.flash_left > 0.0
     let p_on = s.flash_key == 3u8 && s.flash_left > 0.0
-    let en = s.lang == 1u8
+    let lg = s.lang
     let x = x0
     x = s.put(x, y, "[f]", if f_on { hot } else { keycol }, bg, true)
-    let flabel = if mode == 0u8 {
-        if en { " add logs to the fire" } else { " remettre des logs dans le feu" }
+    let flabel = if lg == 2u8 {
+        if mode == 0u8 { " añadir logs al fuego" } else { " + logs" }
+    } else if lg == 1u8 {
+        if mode == 0u8 { " add logs to the fire" } else { " + logs" }
     } else {
-        if en { " + logs" } else { " + de logs" }
+        if mode == 0u8 { " remettre des logs dans le feu" } else { " + de logs" }
     }
     x = s.put(x, y, flabel, if f_on { 0xFFF0D8u32 } else { dim }, bg, f_on)
     x = s.put(x, y, "  ", bg, bg, false)
     x = s.put(x, y, "[m]", if m_on { hot } else { keycol }, bg, true)
-    x = s.put(x, y, if en { " music" } else { " musique" }, if m_on { 0xFFF0D8u32 } else { dim }, bg, m_on)
+    x = s.put(x, y, if lg == 2u8 { " música" } else if lg == 1u8 { " music" } else { " musique" }, if m_on { 0xFFF0D8u32 } else { dim }, bg, m_on)
     if mode != 2u8 {
         x = s.put(x, y, "  ", bg, bg, false)
         x = s.put(x, y, "[p]", if p_on { hot } else { keycol }, bg, true)
-        x = s.put(x, y, if en { " pause" } else { " pause" }, if p_on { 0xFFF0D8u32 } else { dim }, bg, p_on)
+        x = s.put(x, y, if lg == 2u8 { " pausa" } else { " pause" }, if p_on { 0xFFF0D8u32 } else { dim }, bg, p_on)
     }
     x = s.put(x, y, "  ", bg, bg, false)
     x = s.put(x, y, "[l]", keycol, bg, true)
-    x = s.put(x, y, if en { " fr" } else { " en" }, dim, bg, false)
+    x = s.put(x, y, if lg == 2u8 { " fr" } else if lg == 1u8 { " es" } else { " en" }, dim, bg, false)
     x = s.put(x, y, "  ", bg, bg, false)
     x = s.put(x, y, "[q]", keycol, bg, true)
-    x = s.put(x, y, if en { " quit" } else { " quitter" }, dim, bg, false)
+    x = s.put(x, y, if lg == 2u8 { " salir" } else if lg == 1u8 { " quit" } else { " quitter" }, dim, bg, false)
     x
 }
 
 fn Sim.draw_footer(mut s: Sim) {
     let bg = FOOTER_BG
     let y = s.log_rows
-    let en = s.lang == 1u8
-    let g_full = if en { "To my friends, my family, my colleagues and you who are on this page, I wish you a happy holiday season and a wonderful New Year!" } else { "À mes amis, à ma famille, mes collègues et vous qui êtes sur cette page, je vous souhaite un bon réveillon et de bonnes fêtes de fin d'année !" }
-    let g_a = if en { "To my friends, my family, my colleagues and you who are on this page, happy holidays and a wonderful New Year!" } else { "À mes amis, à ma famille, mes collègues et vous qui êtes sur cette page, bon réveillon et bonnes fêtes de fin d'année !" }
-    let g_mid = if en { "To my friends, my family, my colleagues and you, happy holidays and a wonderful New Year!" } else { "À mes amis, à ma famille, mes collègues et vous, bon réveillon et bonnes fêtes de fin d'année !" }
-    let g_short = if en { "To my friends, my family, my colleagues and you, happy holidays!" } else { "À mes amis, ma famille, mes collègues et vous, bon réveillon et bonnes fêtes !" }
-    let g_b = if en { "Happy holidays to my friends, family and colleagues!" } else { "À mes amis, ma famille, mes collègues et vous, bonnes fêtes !" }
-    let g_tiny = if en { "Happy holidays and best wishes!" } else { "Bon réveillon et bonnes fêtes !" }
-    let c_full = if en {
-        "[f] add logs to the fire  [m] music  [p] pause  [l] fr  [q] quit"
+    let lg = s.lang
+    let g_full = if lg == 2u8 { "A mis amigos, a mi familia, a mis colegas y a usted que está en esta página: ¡feliz Navidad, feliz Nochevieja y próspero Año Nuevo!" } else if lg == 1u8 { "To my friends, my family, my colleagues and you who are on this page, I wish you a happy holiday season and a wonderful New Year!" } else { "À mes amis, à ma famille, mes collègues et vous qui êtes sur cette page, je vous souhaite un bon réveillon et de bonnes fêtes de fin d'année !" }
+    let g_a = if lg == 2u8 { "A mis amigos, a mi familia, a mis colegas y a usted que está en esta página: ¡felices fiestas y próspero Año Nuevo!" } else if lg == 1u8 { "To my friends, my family, my colleagues and you who are on this page, happy holidays and a wonderful New Year!" } else { "À mes amis, à ma famille, mes collègues et vous qui êtes sur cette page, bon réveillon et bonnes fêtes de fin d'année !" }
+    let g_mid = if lg == 2u8 { "A mis amigos, a mi familia, a mis colegas y a usted: ¡feliz Navidad, feliz Nochevieja y próspero Año Nuevo!" } else if lg == 1u8 { "To my friends, my family, my colleagues and you, happy holidays and a wonderful New Year!" } else { "À mes amis, à ma famille, mes collègues et vous, bon réveillon et bonnes fêtes de fin d'année !" }
+    let g_short = if lg == 2u8 { "A mis amigos, mi familia, mis colegas y usted: ¡feliz Navidad y próspero Año Nuevo!" } else if lg == 1u8 { "To my friends, my family, my colleagues and you, happy holidays!" } else { "À mes amis, ma famille, mes collègues et vous, bon réveillon et bonnes fêtes !" }
+    let g_b = if lg == 2u8 { "¡Feliz Navidad y próspero Año Nuevo a todos!" } else if lg == 1u8 { "Happy holidays to my friends, family and colleagues!" } else { "À mes amis, ma famille, mes collègues et vous, bonnes fêtes !" }
+    let g_tiny = if lg == 2u8 { "¡Felices fiestas y próspero Año Nuevo!" } else if lg == 1u8 { "Happy holidays and best wishes!" } else { "Bon réveillon et bonnes fêtes !" }
+    let c_full = if lg == 2u8 {
+        "[f] añadir logs al fuego  [m] música  [p] pausa  [l] fr  [q] salir"
+    } else if lg == 1u8 {
+        "[f] add logs to the fire  [m] music  [p] pause  [l] es  [q] quit"
     } else {
         "[f] remettre des logs dans le feu  [m] musique  [p] pause  [l] en  [q] quitter"
     }
-    let c_mid = if en {
-        "[f] + logs  [m] music  [p] pause  [l] fr  [q] quit"
+    let c_mid = if lg == 2u8 {
+        "[f] + logs  [m] música  [p] pausa  [l] fr  [q] salir"
+    } else if lg == 1u8 {
+        "[f] + logs  [m] music  [p] pause  [l] es  [q] quit"
     } else {
         "[f] + de logs  [m] musique  [p] pause  [l] en  [q] quitter"
     }
-    let c_short = if en {
-        "[f] + logs  [m] music  [l] fr  [q] quit"
+    let c_short = if lg == 2u8 {
+        "[f] + logs  [m] música  [l] fr  [q] salir"
+    } else if lg == 1u8 {
+        "[f] + logs  [m] music  [l] es  [q] quit"
     } else {
         "[f] + de logs  [m] musique  [l] en  [q] quitter"
     }
@@ -1773,7 +1781,7 @@ fn run_live(cfg: Config, cols0: u64, rows0: u64) -> u8 needs { std.sys.Stdio, st
         if key == 3u32 || key == 27u32 || key == 113u32 || key == 81u32 {
             running = false
         } else if key == 108u32 || key == 76u32 {
-            if sim.lang == 0u8 { sim.lang = 1u8 } else { sim.lang = 0u8 }
+            sim.lang = (sim.lang + 1u8) % 3u8
         } else if key == 109u32 || key == 77u32 {
             sim.flash_key = 2u8
             sim.flash_left = 0.8

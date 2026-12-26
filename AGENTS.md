@@ -83,6 +83,12 @@ Copy-Item -Force cheminee.wasm ..\cheminee.wasm
 - Linux : `AudioLinux { ready, count, song_cur }`, `audio_prepare_linux(cfg, start)` idem ; même tirage au démarrage et à la relance m.
 - Release GitHub `v1.1.2` (v1.1.1 supprimée) ; wallpaper régénéré/réinstallé (`wallpaper/build.ps1`, `install.ps1`) avec le nouveau wasm.
 
+## Trilingue FR / EN / ES (2026-12-26)
+
+- `lang` : 0 FR, 1 EN, 2 ES ; `l`/`L` ou bouton langue fait `(lang + 1) % 3` (web desktop `[en]`→`[es]`→`[fr]`, mobile `[en] English`→`[es] español`→`[fr] français`, terminal `[l] en`→`es`→`fr`).
+- Espagnol : « A mis amigos, a mi familia, a mis colegas y a usted que está en esta página: ¡feliz Navidad, feliz Nochevieja y próspero Año Nuevo! », libellés `añadir logs al fuego`, `música`, `pausa`/`reanudar`, `salir`. Mêmes paliers de repli que FR/EN. Vérifié Edge desktop (2×l) et mobile (2 clics langue).
+- Release `v1.1.3` (v1.1.2 supprimée) : Windows, Linux x64, Linux ARM64 reconstruits ; wallpaper régénéré.
+
 ## Bilingue FR / EN (2026-12-26)
 
 - État `lang: u8` (0 = français, 1 = anglais) dans `Page` (web) et `Sim` (terminal Windows + port Linux). Bascule : touche `l`/`L` partout, clic sur le bouton `[en]`/`[fr]` du bandeau desktop, ou 4e bouton mobile `[en] English` / `[fr] français` (le bandeau mobile a 5 boutons : f, m, p, langue, gh). Hover id 8 = bouton langue.
