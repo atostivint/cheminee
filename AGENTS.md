@@ -76,6 +76,13 @@ Copy-Item -Force cheminee.wasm ..\cheminee.wasm
 - macOS : désactivé (pas d'accès machine, pas de SDK). BSD : Blood ne les cible pas.
 - Release GitHub **v1.1.1** (v1.1.0 supprimée : les MIDI n'étaient pas embarqués, donc pas de musique pour un exe lancé hors du dossier music/). `midi_data.blood` (6 MIDI en octets) est copié dans la racine et dans `linux/` ; `load_playlist` retombe sur `embedded_songs()` quand aucun fichier music/*.mid n'est trouvé. Testé exe Windows seul dans un dossier vide : `--wav-out` 8 916 766 octets ; Linux x64 et ARM64 idem : `burning-logs-windows-amd64.exe`, `burning-logs-linux-x64`, `burning-logs-linux-arm64`. Son Linux validé dans WSL avec `paplay` (WSLg `PULSE_SERVER=unix:/mnt/wslg/PulseServer`) : le binaire lance `paplay /tmp/cheminee-carols.wav` en boucle et l'arrête proprement ; sans paplay/pw-play/aplay/ffplay dans WSL, fallback PowerShell SoundPlayer (si interop activé) ; sinon installer `pulseaudio-utils`.
 
+## Musique aléatoire à chaque relance (2026-12-26)
+
+- Web wasm (`Page`) : `song_starts: Vec<f64>`, `song_cur: u64` ; `pick_any_song()` au démarrage, `pick_diff_song()` quand `music_on` repasse à vrai (touche/click m) et en fin de playlist (`a_time >= pl_total` dans `p_audio`), au lieu de repartir sur le chant 1/le même.
+- Terminal Windows : `Audio { count, song_cur }`, `audio_prepare(cfg, start)` fait tourner le Vec de chants (`try_remove(0)` + `push`) avant `build_playlist_wav` ; tirage aléatoire au démarrage et à chaque relance via m (différent de `song_cur`).
+- Linux : `AudioLinux { ready, count, song_cur }`, `audio_prepare_linux(cfg, start)` idem ; même tirage au démarrage et à la relance m.
+- Release GitHub `v1.1.2` (v1.1.1 supprimée) ; wallpaper régénéré/réinstallé (`wallpaper/build.ps1`, `install.ps1`) avec le nouveau wasm.
+
 ## Bilingue FR / EN (2026-12-26)
 
 - État `lang: u8` (0 = français, 1 = anglais) dans `Page` (web) et `Sim` (terminal Windows + port Linux). Bascule : touche `l`/`L` partout, clic sur le bouton `[en]`/`[fr]` du bandeau desktop, ou 4e bouton mobile `[en] English` / `[fr] français` (le bandeau mobile a 5 boutons : f, m, p, langue, gh). Hover id 8 = bouton langue.
@@ -88,7 +95,7 @@ Voir `music/SOURCES.md` et `web/music/SOURCES.md` (MIDI de Noël domaine public 
 
 ## Wallpaper Engine (2026-12-26)
 
-- Dossier `wallpaper/` : wallpaper de type web pour Wallpaper Engine (Steam, Windows). `project.json` (`type: web`, propriétés `lang` fr/en et `music` bool), `adapter.js` (pont `wallpaperPropertyListener` → touches wasm 108/109 ; redemande l'AudioContext via un `pointerdown` synthétique toutes les 500 ms tant qu'il n'est pas `running`), `build.ps1` (génère `wallpaper/burning-logs/` depuis `web/` : index.html + `<script src="adapter.js">`, wasm, music, preview.jpg via ffmpeg ou preview.png sinon), `install.ps1` (détecte Wallpaper Engine via registre Steam + libraryfolders.vdf, copie dans `projects/myprojects/burning-logs`, option `-WallpaperEnginePath`).
+- Dossier `wallpaper/` : wallpaper de type web pour Wallpaper Engine (Steam, Windows). `project.json` (`type: web`, propriétés `lang` fr/en et `music` bool), `adapter.js` (chargé avant le script principal : pont `wallpaperPropertyListener` → touches wasm 108/109 pour `lang`/`music`, plafonne `requestAnimationFrame` selon `fps` (défaut 15), fixe `window.__chemineeQuality` = min(1, cap/innerWidth) avec `quality` eco=1280 / equilibre=1920 (défaut) / native=0 ; redemande l'AudioContext via un `pointerdown` synthétique toutes les 500 ms puis s'arrête dès que `audioState()==='running'`), `build.ps1` (génère `wallpaper/burning-logs/` depuis `web/` : index.html + `<script src="adapter.js">`, wasm, music, preview.jpg via ffmpeg ou preview.png sinon), `install.ps1` (détecte Wallpaper Engine via registre Steam + libraryfolders.vdf, copie dans `projects/myprojects/burning-logs`, option `-WallpaperEnginePath`).
 - Installé chez elekt : `C:\Program Files (x86)\Steam\steamapps\common\wallpaper_engine\projects\myprojects\burning-logs`. Instructions publiques : `wallpaper/README.md` (section aussi dans README.md et web/README.md). Pas encore publié sur le Steam Workshop.
 - Après modif de `web/` ou de l'adaptateur : `wallpaper\build.ps1` puis `wallpaper\install.ps1`.
 

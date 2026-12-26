@@ -1700,20 +1700,35 @@ fn print_summary(sim: Sim) needs { std.sys.Stdio } {
     let _ = sim
 }
 
+struct AudioLinux {
+    ready: bool,
+    count: u64,
+    song_cur: u64
+}
+
 fn is_wsl() -> bool needs { std.sys.Env } {
     let d = std.sys.Env.var("WSL_DISTRO_NAME") ?? ""
     d.len() > 0u64
 }
 
-fn audio_prepare_linux(cfg: Config) -> bool needs { std.sys.Fs, std.mem.Arena, std.sys.Env } {
-    if cfg.no_music { return false }
+fn audio_prepare_linux(cfg: Config, start: u64) -> AudioLinux needs { std.sys.Fs, std.mem.Arena, std.sys.Env } {
+    if cfg.no_music { return AudioLinux { ready: false, count: 0u64, song_cur: 0u64 } }
     let songs = load_playlist(cfg)
-    if songs.len() == 0u64 { return false }
+    let n = songs.len()
+    if n == 0u64 { return AudioLinux { ready: false, count: 0u64, song_cur: 0u64 } }
+    let idx = start % n
+    let i = 0u64
+    while i < idx {
+        let opt = songs.try_remove(0u64)
+        if opt is .Some(first) { songs.push(move first) }
+        i += 1u64
+    }
     let wav = build_playlist_wav(songs)
-    // Sous WSL, on écrit le WAV dans C:\Users\Public pour que le lecteur Windows
+    // Sous WSL, on écrit le WAV dans C:\\Users\\Public pour que le lecteur Windows
     // (PowerShell / SoundPlayer) puisse le lire : le son sort par la carte du PC.
     let path = if is_wsl() { "/mnt/c/Users/Public/cheminee-carols.wav" } else { "/tmp/cheminee-carols.wav" }
-    try { std.sys.Fs.write(path, wav)?; true } catch { std.sys.IoError { .. } => false }
+    let ok = try { std.sys.Fs.write(path, wav)?; true } catch { std.sys.IoError { .. } => false }
+    AudioLinux { ready: ok, count: n, song_cur: idx }
 }
 
 fn audio_start_linux() needs { Posix, std.mem.Arena, std.sys.Env } {
@@ -1722,7 +1737,6 @@ fn audio_start_linux() needs { Posix, std.mem.Arena, std.sys.Env } {
         shell(cmd)
         return
     }
-    // Linux natif : boucle avec le premier lecteur disponible.
     let cmd = "touch /tmp/cheminee-audio.on; ( while [ -f /tmp/cheminee-audio.on ]; do if command -v pw-play >/dev/null 2>&1; then pw-play /tmp/cheminee-carols.wav; elif command -v paplay >/dev/null 2>&1; then paplay /tmp/cheminee-carols.wav; elif command -v aplay >/dev/null 2>&1; then aplay -q /tmp/cheminee-carols.wav; elif command -v ffplay >/dev/null 2>&1; then ffplay -nodisp -autoexit -loglevel quiet /tmp/cheminee-carols.wav; else break; fi; done ) >>/tmp/cheminee-audio.log 2>&1 &"
     shell(cmd)
 }
@@ -1739,9 +1753,13 @@ fn run_live(cfg: Config, cols0: u64, rows0: u64) -> u8 needs { std.sys.Stdio, st
     let _ = write_text("\x1b[?1049h\x1b[?25l\x1b[2J\x1b[H\x1b[0m")
     let sim = Sim.new(cols0, rows0, cfg.seed)
     sim.prewarm(cfg.warm)
-    let audio_ready = audio_prepare_linux(cfg)
+    let audio = if cfg.no_music {
+        AudioLinux { ready: false, count: 0u64, song_cur: 0u64 }
+    } else {
+        audio_prepare_linux(cfg, sim.rng.below(64u64))
+    }
     let audio_playing = false
-    if audio_ready {
+    if audio.ready {
         audio_start_linux()
         audio_playing = true
     }
@@ -1759,14 +1777,19 @@ fn run_live(cfg: Config, cols0: u64, rows0: u64) -> u8 needs { std.sys.Stdio, st
         } else if key == 109u32 || key == 77u32 {
             sim.flash_key = 2u8
             sim.flash_left = 0.8
-            if audio_ready {
-                if audio_playing {
-                    audio_stop_linux()
-                    audio_playing = false
-                } else {
-                    audio_start_linux()
-                    audio_playing = true
+            if audio_playing {
+                audio_stop_linux()
+                audio_playing = false
+            } else if audio.ready {
+                let n = audio.count
+                if n > 1u64 {
+                    let r = sim.rng.below(n)
+                    let nxt = if r == audio.song_cur { (r + 1u64 + sim.rng.below(n - 1u64)) % n } else { r }
+                    let a2 = audio_prepare_linux(cfg, nxt)
+                    if a2.ready { audio = a2 }
                 }
+                audio_start_linux()
+                audio_playing = true
             }
         } else if key == 112u32 || key == 80u32 || key == 32u32 {
             sim.paused = !sim.paused

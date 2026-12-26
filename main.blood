@@ -519,19 +519,29 @@ fn build_playlist_wav(songs: Vec<midi.Song>) -> Vec<u8> {
 struct Audio {
     path: str,
     ready: bool,
-    playing: bool
+    playing: bool,
+    count: u64,
+    song_cur: u64
 }
 
-fn audio_prepare(cfg: Config) -> Audio needs { std.sys.Env, std.sys.Fs } {
+fn audio_prepare(cfg: Config, start: u64) -> Audio needs { std.sys.Env, std.sys.Fs } {
     let songs = load_playlist(cfg)
-    if songs.len() == 0u64 {
-        return Audio { path: "", ready: false, playing: false }
+    let n = songs.len()
+    if n == 0u64 {
+        return Audio { path: "", ready: false, playing: false, count: 0u64, song_cur: 0u64 }
+    }
+    let idx = start % n
+    let i = 0u64
+    while i < idx {
+        let opt = songs.try_remove(0u64)
+        if opt is .Some(first) { songs.push(move first) }
+        i += 1u64
     }
     let dir = std.sys.Env.var("TEMP") ?? "."
     let path = std.path.join(dir, "cheminee-carols.wav")
     let wav = build_playlist_wav(songs)
     let ok = try { std.sys.Fs.write(path, wav)?; true } catch { std.sys.IoError { .. } => false }
-    Audio { path: path, ready: ok, playing: false }
+    Audio { path: path, ready: ok, playing: false, count: n, song_cur: idx }
 }
 
 fn audio_start(mut a: Audio) -> bool needs { WinAudio, std.mem.Arena } {
@@ -549,9 +559,6 @@ fn audio_stop(mut a: Audio) needs { WinAudio } {
         a.playing = false
     }
 }
-
-
-
 
 // ---------------------------------------------------------------------------
 // Génération de logs réalistes, en anglais uniquement
@@ -1919,9 +1926,10 @@ fn run_live(cfg: Config, mut session: TermSession) -> u8 needs { std.sys.Stdio, 
     sim.prewarm(cfg.warm)
 
     let audio = if cfg.no_music {
-        Audio { path: "", ready: false, playing: false }
+        Audio { path: "", ready: false, playing: false, count: 0u64, song_cur: 0u64 }
     } else {
-        audio_prepare(cfg)
+        // Chant de départ tiré au hasard.
+        audio_prepare(cfg, sim.rng.below(64u64))
     }
     if audio.ready {
         let _ = audio_start(mut audio)
@@ -1943,7 +1951,19 @@ fn run_live(cfg: Config, mut session: TermSession) -> u8 needs { std.sys.Stdio, 
             if audio.playing {
                 audio_stop(mut audio)
             } else if audio.ready {
-                let _ = audio_start(mut audio)
+                let n = audio.count
+                if n > 1u64 {
+                    // Relance sur un autre chant que le précédent.
+                    let r = sim.rng.below(n)
+                    let nxt = if r == audio.song_cur { (r + 1u64 + sim.rng.below(n - 1u64)) % n } else { r }
+                    let a2 = audio_prepare(cfg, nxt)
+                    if a2.ready {
+                        audio = a2
+                        let _ = audio_start(mut audio)
+                    }
+                } else {
+                    let _ = audio_start(mut audio)
+                }
             }
         } else if key == 112u32 || key == 80u32 || key == 32u32 {
             sim.paused = !sim.paused

@@ -51,6 +51,7 @@
 <body>
   <canvas id="cheminee" width="1024" height="576" role="img" aria-label="Burning Logs : flux de logs d'erreur en anglais qui s'écrivent et brûlent comme des bûches dans un feu de bois. Bandeau : horloge, Joyeux Noël et bon réveillon à vous, boutons f remettre des logs dans le feu, m musique, p pause, gh ouvrir le dépôt GitHub, plein écran."></canvas>
   <noscript><p class="noscript">Ce site est une page Blood (WebAssembly) : activez JavaScript pour que le feu prenne.</p></noscript>
+  <script src="adapter.js"></script>
   <script>
   (function () {
     'use strict';
@@ -261,7 +262,7 @@
       if (ex.__wasm_call_ctors) ex.__wasm_call_ctors();
       var c = localClock();
       var seed = ((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0);
-      h = ex.p_init(seed, c[0], c[1], c[2], c[3], window.innerWidth, window.innerHeight);
+      h = var __q = (typeof window.__chemineeQuality === 'number' && window.__chemineeQuality > 0) ? window.__chemineeQuality : 1; ex.p_init(seed, c[0], c[1], c[2], c[3], Math.max(1, Math.round(window.innerWidth * __q)), Math.max(1, Math.round(window.innerHeight * __q)));
       if (h === 0n) throw new Error('p_init a échoué');
       // Dimensions de l'image décidées par Blood d'après l'écran.
       W = ex.p_fb_width(h) >>> 0;
@@ -297,6 +298,5 @@
     });
   })();
   </script>
-  <script src="adapter.js"></script>
 </body>
 </html>

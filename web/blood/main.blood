@@ -123,6 +123,8 @@ struct Page {
     hit_split: u64,
     playlist: Vec<PEvent>,
     pl_total: f64,
+    song_starts: Vec<f64>,
+    song_cur: u64,
     a_time: f64,
     a_pop_acc: f64,
     a_pop_count: u64,
@@ -767,6 +769,8 @@ fn Page.new(seed: u64, year: u64, month: u64, day: u64, sod: u64, vw: u64, vh: u
         hit_split: 0u64,
         playlist: [],
         pl_total: 0.0,
+        song_starts: [],
+        song_cur: 0u64,
         a_time: 0.0,
         a_pop_acc: 0.0,
         a_pop_count: 0u64,
@@ -1411,6 +1415,7 @@ fn Page.build_playlist(mut s: Page) {
     while i < 6u64 {
         let opt = load_song(i)
         if opt is .Some(song) {
+            s.song_starts.push(cursor)
             for ev in song.events {
                 s.playlist.push(PEvent { start: cursor + ev.start, dur: ev.dur, midi: ev.midi, voice: ev.voice, vel: ev.vel })
             }
@@ -1461,8 +1466,33 @@ fn Page.take_burst(mut s: Page) {
     s.flash_left = 0.45
 }
 
+fn Page.pick_any_song(mut s: Page) {
+    let n = s.song_starts.len()
+    if n == 0u64 { return }
+    let idx = s.rng.below(n)
+    s.song_cur = idx
+    s.a_time = s.song_starts[idx]
+}
+
+fn Page.pick_diff_song(mut s: Page) {
+    let n = s.song_starts.len()
+    if n == 0u64 { return }
+    let idx = s.rng.below(n)
+    let pick = if n > 1u64 && idx == s.song_cur {
+        (idx + 1u64 + s.rng.below(n - 1u64)) % n
+    } else {
+        idx
+    }
+    s.song_cur = pick
+    s.a_time = s.song_starts[pick]
+}
+
 fn Page.toggle_music(mut s: Page) {
     s.music_on = !s.music_on
+    if s.music_on {
+        // À chaque réactivation, on repart sur un autre chant que le précédent.
+        s.pick_diff_song()
+    }
     s.flash_key = 2u8
     s.flash_left = 0.45
 }
@@ -1715,6 +1745,7 @@ fn Page.toggle_downloads(mut s: Page) {
 pub fn c_init(seed: u32, pyear: u32, pmonth: u32, pday: u32, psod: u32, vw: u32, vh: u32) -> u64 {
     let p = Page.new(seed.to_u64(), pyear.to_u64(), pmonth.to_u64(), pday.to_u64(), psod.to_u64(), vw.to_u64(), vh.to_u64())
     p.build_playlist()
+    p.pick_any_song()
     p.prewarm(2.6)
     match std.hot.try_box_new_shared<Page>(move p) {
         .Ok(h) => h,
@@ -2001,7 +2032,8 @@ pub fn c_audio(h: u64, addr: u32, frames: u32) -> u32 {
             }
             s.a_time = t_start + n.to_f64() * dt
             if s.a_time >= s.pl_total {
-                s.a_time = s.a_time - s.pl_total
+                // Fin de playlist : on enchaîne sur un autre chant (pas toujours le même).
+                s.pick_diff_song()
             }
         }
         // Craquements de cheminée : toujours présents, même musique coupée.

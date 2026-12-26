@@ -42,6 +42,10 @@ Si le script refuse d'écrire dans `Program Files`, relancer PowerShell en admin
 |---|---|---|
 | **Langue / Language** | Français | Bandeau et vœux en français ou en anglais (les logs restent en anglais) |
 | **Musique de Noël** | Activée | Musique MIDI on/off ; les craquements du feu restent actifs |
+| **Qualité / résolution interne** | Équilibré (1920) | Largeur interne du framebuffer : Économique = 1280 px (le plus léger), Équilibré = 1920 px, Native = résolution de l'écran. Le canvas est étiré en plein écran. Un changement recharge le wallpaper. |
+| **Images par seconde** | 15 | Cadence de rendu du wallpaper (5 à 30). Plus bas = moins de CPU ; l'audio n'est pas affecté. |
+
+**Empreinte** : le wallpaper plafonne la résolution interne (au lieu de rendre en pleine résolution 3440×1440) et la cadence de rendu, et arrête toute relance audio dès que le son tourne. Pour consommer le moins possible : *Qualité = Économique* et *Images par seconde = 8 à 10*.
 
 - **Son** : Wallpaper Engine coupe le son des wallpapers par défaut. Vérifier que le volume du wallpaper n'est pas en sourdine (icône haut-parleur sur la vignette / réglages Audio de Wallpaper Engine). Le wallpaper redemande automatiquement le démarrage de l'audio, sans clic.
 - **Résolution** : la grille s'adapte à la taille du bureau ; un changement de résolution recharge le wallpaper.

@@ -18,6 +18,26 @@
         "text": "Musique de Noel (les craquements restent actifs)",
         "type": "bool",
         "value": true
+      },
+      "quality": {
+        "order": 2,
+        "text": "Qualite / resolution interne",
+        "type": "combo",
+        "value": "equilibre",
+        "options": [
+          { "label": "Economique (1280, leger)", "value": "eco" },
+          { "label": "Equilibre (1920, defaut)", "value": "equilibre" },
+          { "label": "Native (resolution ecran)", "value": "native" }
+        ]
+      },
+      "fps": {
+        "order": 3,
+        "editable": true,
+        "max": 30,
+        "min": 5,
+        "text": "Images par seconde",
+        "type": "slider",
+        "value": 15
       }
     }
   },
@@ -26,5 +46,5 @@
   "title": "Burning Logs",
   "type": "web",
   "visibility": "private",
-  "version": "1.0"
+  "version": "1.1"
 }
