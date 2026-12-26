@@ -83,6 +83,12 @@ Copy-Item -Force cheminee.wasm ..\cheminee.wasm
 - Linux : `AudioLinux { ready, count, song_cur }`, `audio_prepare_linux(cfg, start)` idem ; même tirage au démarrage et à la relance m.
 - Release GitHub `v1.1.2` (v1.1.1 supprimée) ; wallpaper régénéré/réinstallé (`wallpaper/build.ps1`, `install.ps1`) avec le nouveau wasm.
 
+## Démarrage sur un chant aléatoire (2026-12-26)
+
+- Bug corrigé : côté terminaux, le tirage utilisait `sim.rng` seedé fixe (20261225) → toujours le même chant au lancement. Remplacé par `fresh_below(n)` (mélange de `std.sys.Clock.now()`) pour le chant de départ et les relances m, dans `main.blood` et `linux/main.blood`.
+- Web : `pick_any_song()` au démarrage + `pick_diff_song()` aux relances/fin de playlist (déjà seed aléatoire via Date.now()^Math.random()) ; nouvel export sonde `p_song(h) -> u32` (song_cur). Vérifié Node : 8 seeds → départs 2,3,5,0,5,2,4,0 ; relances différentes à chaque fois.
+- Release `v1.1.4` (v1.1.3 supprimée), binaires Windows / Linux x64 / Linux ARM64 reconstruits, wallpaper régénéré.
+
 ## Trilingue FR / EN / ES (2026-12-26)
 
 - `lang` : 0 FR, 1 EN, 2 ES ; `l`/`L` ou bouton langue fait `(lang + 1) % 3` (web desktop `[en]`→`[es]`→`[fr]`, mobile `[en] English`→`[es] español`→`[fr] français`, terminal `[l] en`→`es`→`fr`).

@@ -1988,6 +1988,14 @@ pub fn c_take_dl(h: u64) -> u32 {
     r
 }
 
+@export("p_song")
+pub fn c_song(h: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Page>(h) else { return 0u32 }
+    let r = s.song_cur.to_u32()
+    std.hot.box_put<Page>(h, move s)
+    r
+}
+
 @export("p_music_on")
 pub fn c_music_on(h: u64) -> u32 {
     let .Some(s) = std.hot.try_box_take<Page>(h) else { return 0u32 }

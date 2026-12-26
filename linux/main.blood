@@ -1749,6 +1749,12 @@ fn audio_start_linux() needs { Posix, std.mem.Arena, std.sys.Env } {
     shell(cmd)
 }
 
+fn fresh_below(n: u64) -> u64 needs { std.sys.Clock } {
+    if n == 0u64 { return 0u64 }
+    let t = std.sys.Clock.now()
+    mix64(t ^ mix64(t >> 13u64) ^ 0x9E3779B97F4A7C15u64) % n
+}
+
 fn audio_stop_linux() needs { Posix, std.mem.Arena, std.sys.Env } {
     shell("rm -f /tmp/cheminee-audio.on /mnt/c/Users/Public/cheminee-audio.on; pkill -f 'cheminee-carols.wav' >/dev/null 2>&1; pkill -f 'cheminee-audio.on' >/dev/null 2>&1")
 }
@@ -1764,7 +1770,7 @@ fn run_live(cfg: Config, cols0: u64, rows0: u64) -> u8 needs { std.sys.Stdio, st
     let audio = if cfg.no_music {
         AudioLinux { ready: false, count: 0u64, song_cur: 0u64 }
     } else {
-        audio_prepare_linux(cfg, sim.rng.below(64u64))
+        audio_prepare_linux(cfg, fresh_below(64u64))
     }
     let audio_playing = false
     if audio.ready {
@@ -1791,8 +1797,8 @@ fn run_live(cfg: Config, cols0: u64, rows0: u64) -> u8 needs { std.sys.Stdio, st
             } else if audio.ready {
                 let n = audio.count
                 if n > 1u64 {
-                    let r = sim.rng.below(n)
-                    let nxt = if r == audio.song_cur { (r + 1u64 + sim.rng.below(n - 1u64)) % n } else { r }
+                    let r = fresh_below(n)
+                    let nxt = if r == audio.song_cur { (r + 1u64 + fresh_below(n - 1u64)) % n } else { r }
                     let a2 = audio_prepare_linux(cfg, nxt)
                     if a2.ready { audio = a2 }
                 }

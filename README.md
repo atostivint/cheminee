@@ -49,7 +49,7 @@ En résumé, dans `wallpaper\` : `powershell -ExecutionPolicy Bypass -File .\ins
 - **Linux x86_64** : `burning-logs-linux-x64` — portage POSIX Blood pur (terminal ANSI 24 bits, logs, feu, MIDI + son via `pw-play`/`paplay`/`aplay`/`ffplay`, ou PowerShell SoundPlayer sous WSL). Sur WSL sans lecteur : `sudo apt install pulseaudio-utils`.
 - **Linux ARM64** : `burning-logs-linux-arm64` — même portage compilé sur le serveur Oracle ARM64.
 - **Musique** : `m` relance toujours un **autre** chant que le précédent (tirage aléatoire parmi les six) ; en fin de playlist, le site web enchaîne aussi sur un autre chant. Pour le terminal, le WAV est régénéré dans l'ordre à partir du chant tiré.
-- **Release à jour : `v1.1.3`** (ajout de l'espagnol) — les six MIDI de Noël sont embarqués dans chaque exécutable : lancer le fichier seul (sans dossier `music/`) suffit pour avoir le feu **et la musique**. La `v1.0.0` n'avait pas le son Linux, la `v1.1.0` n'embarquait pas les MIDI.
+- **Release à jour : `v1.1.4`** — au lancement, le chant de départ est tiré au hasard (et non plus toujours le premier) ; chaque relance `m` change de chant — les six MIDI de Noël sont embarqués dans chaque exécutable : lancer le fichier seul (sans dossier `music/`) suffit pour avoir le feu **et la musique**. La `v1.0.0` n'avait pas le son Linux, la `v1.1.0` n'embarquait pas les MIDI.
 - **macOS / BSD** : non fournis pour l'instant.
 
 Les deux binaires sont dans les releases GitHub : **https://github.com/atostivint/cheminee/releases** (remplacer par le bon lien ci-dessous).

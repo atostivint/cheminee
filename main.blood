@@ -524,6 +524,12 @@ struct Audio {
     song_cur: u64
 }
 
+fn fresh_below(n: u64) -> u64 needs { std.sys.Clock } {
+    if n == 0u64 { return 0u64 }
+    let t = std.sys.Clock.now()
+    mix64(t ^ mix64(t >> 13u64) ^ 0x9E3779B97F4A7C15u64) % n
+}
+
 fn audio_prepare(cfg: Config, start: u64) -> Audio needs { std.sys.Env, std.sys.Fs } {
     let songs = load_playlist(cfg)
     let n = songs.len()
@@ -1937,7 +1943,7 @@ fn run_live(cfg: Config, mut session: TermSession) -> u8 needs { std.sys.Stdio, 
         Audio { path: "", ready: false, playing: false, count: 0u64, song_cur: 0u64 }
     } else {
         // Chant de départ tiré au hasard.
-        audio_prepare(cfg, sim.rng.below(64u64))
+        audio_prepare(cfg, fresh_below(64u64))
     }
     if audio.ready {
         let _ = audio_start(mut audio)
@@ -1962,8 +1968,8 @@ fn run_live(cfg: Config, mut session: TermSession) -> u8 needs { std.sys.Stdio, 
                 let n = audio.count
                 if n > 1u64 {
                     // Relance sur un autre chant que le précédent.
-                    let r = sim.rng.below(n)
-                    let nxt = if r == audio.song_cur { (r + 1u64 + sim.rng.below(n - 1u64)) % n } else { r }
+                    let r = fresh_below(n)
+                    let nxt = if r == audio.song_cur { (r + 1u64 + fresh_below(n - 1u64)) % n } else { r }
                     let a2 = audio_prepare(cfg, nxt)
                     if a2.ready {
                         audio = a2
