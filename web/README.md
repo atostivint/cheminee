@@ -29,4 +29,8 @@ python -m http.server 8765
 
 ![Aperçu](preview.png)
 
+## En fond d'écran
+
+Ce site existe aussi en wallpaper **Wallpaper Engine** (type web, Windows) : voir **[../wallpaper/README.md](../wallpaper/README.md)**.
+
 Dépôt : **https://github.com/atostivint/cheminee**

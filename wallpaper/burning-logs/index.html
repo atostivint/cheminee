@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Burning Logs</title>
+  <meta name="description" content="Un tail -f de logs d'erreur en anglais qui s'écrivent petit à petit, rougissent comme des braises et deviennent du charbon. Toute la page est exécutée en Blood (WebAssembly) : feu de bois, horloge, vœux, commandes cliquables et musique MIDI synthétisée.">
+  <meta name="theme-color" content="#0b0706">
+  <meta property="og:title" content="Burning Logs">
+  <meta property="og:description" content="Des logs d'erreur qui brûlent comme un feu de bois. Une page entièrement exécutée en Blood (WebAssembly), musique MIDI synthétisée, horloge, et [f] pour remettre des logs dans le feu.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://cheminee.tostivint.bzh/">
+  <meta property="og:site_name" content="Burning Logs">
+  <meta property="og:locale" content="fr_FR">
+  <meta property="og:image" content="https://cheminee.tostivint.bzh/og.png">
+  <meta property="og:image:secure_url" content="https://cheminee.tostivint.bzh/og.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Aperçu de Burning Logs : des logs d'erreur en anglais rougeoyants comme des braises, avec en bas le bandeau horloge, Joyeux Noël et bon réveillon à vous, et les commandes f, m, p.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Burning Logs">
+  <meta name="twitter:description" content="Des logs d'erreur qui brûlent comme un feu de bois. Une page entièrement exécutée en Blood (WebAssembly), musique MIDI synthétisée, horloge, et [f] pour remettre des logs dans le feu.">
+  <meta name="twitter:image" content="https://cheminee.tostivint.bzh/og.png">
+  <meta name="twitter:image:alt" content="Aperçu de Burning Logs : des logs d'erreur rougeoyants et le bandeau Joyeux Noël et bon réveillon à vous.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23160d0a'/%3E%3Ctext x='32' y='45' font-size='38' text-anchor='middle' fill='%23ffb347'%3E%E2%9C%A6%3C/text%3E%3C/svg%3E">
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 100%; height: 100%; background: #050506; overflow: hidden; }
+    body { display: flex; align-items: center; justify-content: center; }
+    #cheminee {
+      display: block;
+      /* Pas de taille fixe : le canvas remplit tout l'écran et Blood y met autant
+         de colonnes et de lignes que l'écran peut en contenir. */
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      background: #050506;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      cursor: default;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #cheminee:fullscreen, #cheminee:-webkit-full-screen { width: 100vw; height: 100vh; height: 100dvh; background: #050506; }
+    .noscript { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; color: #ffd166; font: 16px/1.5 Consolas, Menlo, monospace; text-align: center; }
+  </style>
+</head>
+<body>
+  <canvas id="cheminee" width="1024" height="576" role="img" aria-label="Burning Logs : flux de logs d'erreur en anglais qui s'écrivent et brûlent comme des bûches dans un feu de bois. Bandeau : horloge, Joyeux Noël et bon réveillon à vous, boutons f remettre des logs dans le feu, m musique, p pause, gh ouvrir le dépôt GitHub, plein écran."></canvas>
+  <noscript><p class="noscript">Ce site est une page Blood (WebAssembly) : activez JavaScript pour que le feu prenne.</p></noscript>
+  <script>
+  (function () {
+    'use strict';
+    // =====================================================================
+    // Fil de la page. Tout le reste — logs, feu, horloge, bandeau, clics,
+    // clavier, synthèse MIDI et craquements — est exécuté par cheminee.wasm (Blood).
+    // =====================================================================
+    var mobile = window.innerWidth <= 820 && window.innerHeight > window.innerWidth;
+    var startW = window.innerWidth, startH = window.innerHeight, resizeTimer = null;
+    var W = 1024, H = 576, AUDIO_FRAMES = 4096;
+    var canvas = document.getElementById('cheminee');
+    var ctx2d = canvas.getContext('2d', { alpha: false });
+    var ex = null, h = 0n, fbPtr = 0, audPtr = 0, image = null, fbBuffer = null;
+    var actx = null, anode = null;
+    var lastClock = 0, hoverId = -1;
+    var REPO_URL = 'https://github.com/atostivint/cheminee';
+    // Exécutables publiés dans la release GitHub « latest » (téléchargement direct depuis la page).
+    var DL_BASE = 'https://github.com/atostivint/cheminee/releases/latest/download/';
+    var DL_FILES = [
+      'burning-logs-windows-amd64.exe',
+      'burning-logs-linux-amd64',
+      'burning-logs-linux-arm64',
+      'burning-logs-macos-amd64',
+      'burning-logs-macos-arm64',
+      'burning-logs-freebsd-amd64',
+      'burning-logs-openbsd-amd64',
+      'burning-logs-netbsd-amd64'
+    ];
+
+    function localClock() {
+      var d = new Date();
+      return [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds()];
+    }
+    function pushClock() {
+      var c = localClock();
+      ex.p_clock(h, c[0], c[1], c[2], c[3]);
+    }
+    function imageData() {
+      // Important : quand le wasm grandit sa mémoire, l'ancien buffer est détaché.
+      // On garde une référence au buffer lui-même (pas à memory.buffer, qui renvoie
+      // toujours le buffer courant) pour recréer l'ImageData après croissance.
+      var buf = ex.memory.buffer;
+      if (!image || fbBuffer !== buf) {
+        fbBuffer = buf;
+        image = new ImageData(new Uint8ClampedArray(buf, fbPtr, W * H * 4), W, H);
+      }
+      return image;
+    }
+    // Le son (craquements + musique) tourne en continu. Les craquements sont
+    // toujours là ; la touche m ne coupe que la musique, côté Blood.
+    function startAudio() {
+      if (!actx) {
+        try {
+          var AC = window.AudioContext || window.webkitAudioContext;
+          actx = new AC({ sampleRate: 44100, latencyHint: 'interactive' });
+          ex.p_audio_reset(h);
+          anode = actx.createScriptProcessor(AUDIO_FRAMES, 1, 1);
+          anode.onaudioprocess = function (e) {
+            ex.p_audio(h, audPtr, AUDIO_FRAMES);
+            var view = new Float32Array(ex.memory.buffer, audPtr, AUDIO_FRAMES);
+            e.outputBuffer.getChannelData(0).set(view);
+          };
+          anode.connect(actx.destination);
+        } catch (err) {
+          actx = null;
+          return;
+        }
+      }
+      if (actx.state !== 'running') { var p = actx.resume(); if (p && p.catch) p.catch(function () {}); }
+    }
+    // Les navigateurs bloquent le son tant qu'il n'y a pas eu d'interaction :
+    // au premier clic / touche / toucher, le contexte audio démarre tout seul.
+    function unlockAudio() {
+      if (!ex) return;
+      if (!actx) startAudio();
+      else if (actx.state !== 'running') { var p = actx.resume(); if (p && p.catch) p.catch(function () {}); }
+    }
+    document.addEventListener('pointerdown', unlockAudio, true);
+    document.addEventListener('keydown', unlockAudio, true);
+    document.addEventListener('touchstart', unlockAudio, { capture: true, passive: true });
+    // La grille Blood est calculée au chargement d'après la taille de l'écran.
+    // Si la fenêtre change vraiment de taille (rotation, redimensionnement), on
+    // recalcule la grille en rechargeant la page.
+    var fsPending = false;
+    function skipResizeReload() { return fsPending || !!document.fullscreenElement || !!(document.webkitFullscreenElement); }
+    window.addEventListener('resize', function () {
+      // En plein écran, on ne recharge jamais : cela ferait sortir du plein écran.
+      // Le canvas (100vw x 100dvh) occupe simplement tout l'écran.
+      if (skipResizeReload()) return;
+      var dw = Math.abs(window.innerWidth - startW);
+      var dh = Math.abs(window.innerHeight - startH);
+      if (dw > 60 || (!mobile && dh > 120)) {
+        if (resizeTimer) clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(function () { if (!skipResizeReload()) location.reload(); }, 350);
+      }
+    });
+    function onFullscreenChange() {
+      fsPending = false;
+      if (resizeTimer) { clearTimeout(resizeTimer); resizeTimer = null; }
+      // Nouvelle référence de taille : entrer ou sortir du plein écran ne doit pas
+      // déclencher de rechargement.
+      startW = window.innerWidth;
+      startH = window.innerHeight;
+    }
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+    function applyFullscreen() {
+      if (ex.p_take_fs(h) === 0) return;
+      try {
+        var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+        if (!fsEl) {
+          fsPending = true;
+          var req = canvas.requestFullscreen || canvas.webkitRequestFullscreen;
+          if (req) {
+            var p = req.call(canvas);
+            if (p && p.catch) p.catch(function () { fsPending = false; });
+          } else {
+            fsPending = false;
+          }
+        } else {
+          var exit = document.exitFullscreen || document.webkitExitFullscreen;
+          if (exit) {
+            var p2 = exit.call(document);
+            if (p2 && p2.catch) p2.catch(function () {});
+          }
+        }
+      } catch (err) { fsPending = false; }
+    }
+    function applyLinks() {
+      var dl = ex.p_take_dl(h);
+      if (dl >= 1 && dl <= DL_FILES.length) {
+        // Téléchargement direct du fichier hébergé sur le site.
+        var a = document.createElement('a');
+        a.href = DL_BASE + DL_FILES[dl - 1];
+        a.download = DL_FILES[dl - 1];
+        a.rel = 'noopener';
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () { if (a.parentNode) a.parentNode.removeChild(a); }, 1000);
+      }
+      if (ex.p_take_git(h) === 0) return;
+      window.open(REPO_URL, '_blank', 'noopener,noreferrer');
+    }
+    function toLogical(clientX, clientY) {
+      var r = canvas.getBoundingClientRect();
+      var s = Math.min(r.width / W, r.height / H);
+      var ox = r.left + (r.width - W * s) / 2;
+      var oy = r.top + (r.height - H * s) / 2;
+      var x = Math.floor((clientX - ox) / s);
+      var y = Math.floor((clientY - oy) / s);
+      if (x < 0) x = 0; if (x > W - 1) x = W - 1;
+      if (y < 0) y = 0; if (y > H - 1) y = H - 1;
+      return [x, y];
+    }
+    canvas.addEventListener('pointerdown', function (e) {
+      if (!ex) return;
+      e.preventDefault();
+      var p = toLogical(e.clientX, e.clientY);
+      ex.p_click(h, p[0], p[1]);
+      applyFullscreen();
+      applyLinks();
+    });
+    canvas.addEventListener('pointermove', function (e) {
+      if (!ex || mobile) return;
+      var p = toLogical(e.clientX, e.clientY);
+      var hid = ex.p_hover(h, p[0], p[1]);
+      if (hid === hoverId) return;
+      hoverId = hid;
+      var titles = ['', 'Remettre des logs dans le feu (f)', 'Musique on/off (m) - les craquements restent', 'Pause / reprendre (p)', 'Ouvrir le dépôt GitHub', 'Plein écran', 'Télécharger les exécutables (Windows, Linux, macOS, BSD)', 'Cliquer', 'Français / English (l)'];
+      canvas.style.cursor = hid >= 1 ? 'pointer' : 'default';
+      canvas.title = titles[hid] || '';
+    });
+    window.addEventListener('keydown', function (e) {
+      if (!ex || e.ctrlKey || e.metaKey || e.altKey) return;
+      var k = e.key;
+      var cp = 0;
+      if (k === 'f' || k === 'F') cp = 102;
+      else if (k === 'm' || k === 'M') cp = 109;
+      else if (k === 'l' || k === 'L') cp = 108;
+      else if (k === 'p' || k === 'P') cp = 112;
+      else if (k === ' ' || k === 'Spacebar') { cp = 32; e.preventDefault(); }
+      else if (k === 'Escape') cp = 27;
+      if (!cp) return;
+      ex.p_key(h, cp);
+    });
+    canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    document.addEventListener('visibilitychange', function () { lastClock = 0; });
+
+    var last = 0, api = null;
+    function frame(now) {
+      var dt = last ? Math.min(100, now - last) : 16.666;
+      last = now;
+      if (now - lastClock > 200) { pushClock(); lastClock = now; }
+      ex.p_frame(h, fbPtr, Math.round(dt * 1000));
+      ctx2d.putImageData(imageData(), 0, 0);
+      applyLinks();
+      requestAnimationFrame(frame);
+    }
+
+    fetch('cheminee.wasm').then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.arrayBuffer();
+    }).then(function (buf) {
+      return WebAssembly.instantiate(buf, {});
+    }).then(function (res) {
+      ex = res.instance.exports;
+      if (ex.__wasm_call_ctors) ex.__wasm_call_ctors();
+      var c = localClock();
+      var seed = ((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0);
+      h = ex.p_init(seed, c[0], c[1], c[2], c[3], window.innerWidth, window.innerHeight);
+      if (h === 0n) throw new Error('p_init a échoué');
+      // Dimensions de l'image décidées par Blood d'après l'écran.
+      W = ex.p_fb_width(h) >>> 0;
+      H = ex.p_fb_height(h) >>> 0;
+      canvas.width = W; canvas.height = H;
+      fbPtr = ex.blood_alloc(W * H * 4, 16) >>> 0;
+      audPtr = ex.blood_alloc(AUDIO_FRAMES * 4, 16) >>> 0;
+      if (!fbPtr || !audPtr) throw new Error('allocation Blood impossible');
+      api = {
+        ex: ex,
+        handle: h,
+        fbPtr: fbPtr,
+        mobile: mobile,
+        events: ex.p_events(h),
+        totalMs: ex.p_total_ms(h),
+        musicOn: function () { return ex.p_music_on(h) !== 0; },
+        downloadRequested: function () { return ex.p_take_dl(h); },
+        audioState: function () { return actx ? actx.state : 'none'; },
+        text: function () {
+          var px = new Uint32Array(ex.memory.buffer, fbPtr, W * H);
+          var lit = 0; for (var i = 0; i < px.length; i += 17) { if ((px[i] & 0xffffff) !== 0) lit++; }
+          return { lit: lit, sampled: Math.floor(px.length / 17) };
+        }
+      };
+      window.__cheminee = api;
+      startAudio();
+      requestAnimationFrame(frame);
+    }).catch(function (err) {
+      ctx2d.fillStyle = '#160d0a'; ctx2d.fillRect(0, 0, W, H);
+      ctx2d.fillStyle = '#ffd166'; ctx2d.font = '20px monospace';
+      ctx2d.fillText('cheminee : impossible de charger cheminee.wasm (' + err.message + ')', 40, 80);
+      console.error(err);
+    });
+  })();
+  </script>
+  <script src="adapter.js"></script>
+</body>
+</html>

@@ -205,6 +205,25 @@ fn load_song_file(path: str) -> Option<midi.Song> needs { std.sys.Fs } {
     .Some(song)
 }
 
+fn embedded_songs() -> Vec<midi.Song> {
+    // Six MIDI de Noël embarqués dans le binaire : l'exécutable fonctionne seul,
+    // sans dossier music/ à côté de lui.
+    let songs: Vec<midi.Song> = []
+    let s0 = try { midi.parse_song(midi_data.S0[..], "Silent Night")? } catch { midi.MidiError { .. } => return songs }
+    songs.push(move s0)
+    let s1 = try { midi.parse_song(midi_data.S1[..], "Jingle Bells")? } catch { midi.MidiError { .. } => return songs }
+    songs.push(move s1)
+    let s2 = try { midi.parse_song(midi_data.S2[..], "Deck the Halls")? } catch { midi.MidiError { .. } => return songs }
+    songs.push(move s2)
+    let s3 = try { midi.parse_song(midi_data.S3[..], "We Wish You a Merry Christmas")? } catch { midi.MidiError { .. } => return songs }
+    songs.push(move s3)
+    let s4 = try { midi.parse_song(midi_data.S4[..], "O Christmas Tree")? } catch { midi.MidiError { .. } => return songs }
+    songs.push(move s4)
+    let s5 = try { midi.parse_song(midi_data.S5[..], "Joy to the World")? } catch { midi.MidiError { .. } => return songs }
+    songs.push(move s5)
+    songs
+}
+
 fn load_playlist(cfg: Config) -> Vec<midi.Song> needs { std.sys.Fs } {
     let songs: Vec<midi.Song> = []
     if cfg.midi_path.len() > 0u64 {
@@ -224,6 +243,9 @@ fn load_playlist(cfg: Config) -> Vec<midi.Song> needs { std.sys.Fs } {
         let path = std.path.join(cfg.music_dir, name)
         let opt = load_song_file(path)
         if opt is .Some(song) { songs.push(move song) }
+    }
+    if songs.len() == 0u64 {
+        return embedded_songs()
     }
     songs
 }

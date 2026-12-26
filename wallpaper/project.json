@@ -1,0 +1,50 @@
+{
+  "description": "Des logs d'erreur en anglais qui s'ecrivent, rougeoient comme des braises et brulent comme des buches dans un feu de bois. Toute la page est executee en Blood (WebAssembly) : feu, horloge, voeux et musique MIDI synthetisee.",
+  "file": "index.html",
+  "general": {
+    "properties": {
+      "lang": {
+        "order": 0,
+        "text": "Langue / Language",
+        "type": "combo",
+        "value": "fr",
+        "options": [
+          { "label": "Francais", "value": "fr" },
+          { "label": "English", "value": "en" }
+        ]
+      },
+      "music": {
+        "order": 1,
+        "text": "Musique de Noel (les craquements restent actifs)",
+        "type": "bool",
+        "value": true
+      },
+      "quality": {
+        "order": 2,
+        "text": "Qualite / resolution interne",
+        "type": "combo",
+        "value": "equilibre",
+        "options": [
+          { "label": "Economique (1280, leger)", "value": "eco" },
+          { "label": "Equilibre (1920, defaut)", "value": "equilibre" },
+          { "label": "Native (resolution ecran)", "value": "native" }
+        ]
+      },
+      "fps": {
+        "order": 3,
+        "editable": true,
+        "max": 30,
+        "min": 5,
+        "text": "Images par seconde",
+        "type": "slider",
+        "value": 15
+      }
+    }
+  },
+  "preview": "preview.jpg",
+  "tags": ["Abstract", "Relaxing", "Music"],
+  "title": "Burning Logs",
+  "type": "web",
+  "visibility": "private",
+  "version": "1.1"
+}

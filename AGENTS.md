@@ -74,7 +74,7 @@ Copy-Item -Force cheminee.wasm ..\cheminee.wasm
   `export PATH=/var/lib/hermes-agent/.blood/bin:$PATH; cd /var/lib/hermes-agent/cheminee-linux && blood build --release -o cheminee-linux-arm64` (les sources locales `linux/` + `music/` y sont uploadées via CUA). Binaire ~607 Ko, testé sur Oracle : `--out` 1 frame OK, `--frames 3` live OK sans stderr.
 - Linux x86_64 : compilé nativement dans WSL Ubuntu (Blood 0.0.23 installé via install.sh dans ~/.blood, clang/lld 18 extraits des .deb apt dans ~/llvmroot avec LD_LIBRARY_PATH, script /mnt/c/Users/elekt/AppData/Local/Temp/opencode/wsl_build2.sh) : `cd linux && blood build --release -o ../dist/burning-logs-linux-x64`. Testé dans WSL : `--out` 1 frame (125 Ko) et `--frames 3` OK sans stderr.
 - macOS : désactivé (pas d'accès machine, pas de SDK). BSD : Blood ne les cible pas.
-- Release GitHub **v1.1.0** (nouvelle, la v1.0.0 est supprimée) : `burning-logs-windows-amd64.exe`, `burning-logs-linux-x64`, `burning-logs-linux-arm64`. Son Linux validé dans WSL avec `paplay` (WSLg `PULSE_SERVER=unix:/mnt/wslg/PulseServer`) : le binaire lance `paplay /tmp/cheminee-carols.wav` en boucle et l'arrête proprement ; sans paplay/pw-play/aplay/ffplay dans WSL, fallback PowerShell SoundPlayer (si interop activé) ; sinon installer `pulseaudio-utils`.
+- Release GitHub **v1.1.1** (v1.1.0 supprimée : les MIDI n'étaient pas embarqués, donc pas de musique pour un exe lancé hors du dossier music/). `midi_data.blood` (6 MIDI en octets) est copié dans la racine et dans `linux/` ; `load_playlist` retombe sur `embedded_songs()` quand aucun fichier music/*.mid n'est trouvé. Testé exe Windows seul dans un dossier vide : `--wav-out` 8 916 766 octets ; Linux x64 et ARM64 idem : `burning-logs-windows-amd64.exe`, `burning-logs-linux-x64`, `burning-logs-linux-arm64`. Son Linux validé dans WSL avec `paplay` (WSLg `PULSE_SERVER=unix:/mnt/wslg/PulseServer`) : le binaire lance `paplay /tmp/cheminee-carols.wav` en boucle et l'arrête proprement ; sans paplay/pw-play/aplay/ffplay dans WSL, fallback PowerShell SoundPlayer (si interop activé) ; sinon installer `pulseaudio-utils`.
 
 ## Bilingue FR / EN (2026-12-26)
 
@@ -85,3 +85,10 @@ Copy-Item -Force cheminee.wasm ..\cheminee.wasm
 ## Crédits musique
 
 Voir `music/SOURCES.md` et `web/music/SOURCES.md` (MIDI de Noël domaine public / libres, synthétisés par Blood ; aucun fichier audio téléchargé).
+
+## Wallpaper Engine (2026-12-26)
+
+- Dossier `wallpaper/` : wallpaper de type web pour Wallpaper Engine (Steam, Windows). `project.json` (`type: web`, propriétés `lang` fr/en et `music` bool), `adapter.js` (pont `wallpaperPropertyListener` → touches wasm 108/109 ; redemande l'AudioContext via un `pointerdown` synthétique toutes les 500 ms tant qu'il n'est pas `running`), `build.ps1` (génère `wallpaper/burning-logs/` depuis `web/` : index.html + `<script src="adapter.js">`, wasm, music, preview.jpg via ffmpeg ou preview.png sinon), `install.ps1` (détecte Wallpaper Engine via registre Steam + libraryfolders.vdf, copie dans `projects/myprojects/burning-logs`, option `-WallpaperEnginePath`).
+- Installé chez elekt : `C:\Program Files (x86)\Steam\steamapps\common\wallpaper_engine\projects\myprojects\burning-logs`. Instructions publiques : `wallpaper/README.md` (section aussi dans README.md et web/README.md). Pas encore publié sur le Steam Workshop.
+- Après modif de `web/` ou de l'adaptateur : `wallpaper\build.ps1` puis `wallpaper\install.ps1`.
+

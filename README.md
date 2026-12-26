@@ -36,12 +36,19 @@ python -m http.server 8765
 
 Mêmes commandes, en cliquable dans le bandeau : `[f]` remettre des logs dans le feu, `[m]` musique, `[p]` pause, `[gh]` ouvrir le dépôt GitHub, plein écran. Un clic dans le feu déclenche aussi une flambée.
 
+## En fond d'écran (Wallpaper Engine)
+
+Le site existe aussi comme wallpaper **web** pour Wallpaper Engine (Windows / Steam) : le feu, l'horloge, les vœux et la musique tournent seuls sur le bureau, avec deux réglages (langue, musique).
+
+Installation pour soi ou pour d'autres : voir **[wallpaper/README.md](wallpaper/README.md)**.
+En résumé, dans `wallpaper\` : `powershell -ExecutionPolicy Bypass -File .\install.ps1`, puis relancer Wallpaper Engine → **Installed** → **Burning Logs** → **Apply**. Le dossier prêt à copier est `wallpaper\burning-logs`.
+
 ## Exécutables (Blood)
 
 - **Windows** : `cheminee.exe` (ou `jouer.cmd`) — terminal Blood natif (console Windows + son).
 - **Linux x86_64** : `burning-logs-linux-x64` — portage POSIX Blood pur (terminal ANSI 24 bits, logs, feu, MIDI + son via `pw-play`/`paplay`/`aplay`/`ffplay`, ou PowerShell SoundPlayer sous WSL). Sur WSL sans lecteur : `sudo apt install pulseaudio-utils`.
 - **Linux ARM64** : `burning-logs-linux-arm64` — même portage compilé sur le serveur Oracle ARM64.
-- **Release à jour : `v1.1.0`** (la `v1.0.0` ne contenait pas le son Linux).
+- **Release à jour : `v1.1.1`** — les six MIDI de Noël sont embarqués dans chaque exécutable : lancer le fichier seul (sans dossier `music/`) suffit pour avoir le feu **et la musique**. La `v1.0.0` n'avait pas le son Linux, la `v1.1.0` n'embarquait pas les MIDI.
 - **macOS / BSD** : non fournis pour l'instant.
 
 Les deux binaires sont dans les releases GitHub : **https://github.com/atostivint/cheminee/releases** (remplacer par le bon lien ci-dessous).
