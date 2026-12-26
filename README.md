@@ -39,8 +39,9 @@ Mêmes commandes, en cliquable dans le bandeau : `[f]` remettre des logs dans le
 ## Exécutables (Blood)
 
 - **Windows** : `cheminee.exe` (ou `jouer.cmd`) — terminal Blood natif (console Windows + son).
-- **Linux x86_64** : `burning-logs-linux-x64` — portage POSIX Blood pur (terminal ANSI 24 bits, logs, feu, MIDI + son via `pw-play`/`paplay`/`aplay`/`ffplay`).
+- **Linux x86_64** : `burning-logs-linux-x64` — portage POSIX Blood pur (terminal ANSI 24 bits, logs, feu, MIDI + son via `pw-play`/`paplay`/`aplay`/`ffplay`, ou PowerShell SoundPlayer sous WSL). Sur WSL sans lecteur : `sudo apt install pulseaudio-utils`.
 - **Linux ARM64** : `burning-logs-linux-arm64` — même portage compilé sur le serveur Oracle ARM64.
+- **Release à jour : `v1.1.0`** (la `v1.0.0` ne contenait pas le son Linux).
 - **macOS / BSD** : non fournis pour l'instant.
 
 Les deux binaires sont dans les releases GitHub : **https://github.com/atostivint/cheminee/releases** (remplacer par le bon lien ci-dessous).

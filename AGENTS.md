@@ -74,7 +74,7 @@ Copy-Item -Force cheminee.wasm ..\cheminee.wasm
   `export PATH=/var/lib/hermes-agent/.blood/bin:$PATH; cd /var/lib/hermes-agent/cheminee-linux && blood build --release -o cheminee-linux-arm64` (les sources locales `linux/` + `music/` y sont uploadées via CUA). Binaire ~607 Ko, testé sur Oracle : `--out` 1 frame OK, `--frames 3` live OK sans stderr.
 - Linux x86_64 : compilé nativement dans WSL Ubuntu (Blood 0.0.23 installé via install.sh dans ~/.blood, clang/lld 18 extraits des .deb apt dans ~/llvmroot avec LD_LIBRARY_PATH, script /mnt/c/Users/elekt/AppData/Local/Temp/opencode/wsl_build2.sh) : `cd linux && blood build --release -o ../dist/burning-logs-linux-x64`. Testé dans WSL : `--out` 1 frame (125 Ko) et `--frames 3` OK sans stderr.
 - macOS : désactivé (pas d'accès machine, pas de SDK). BSD : Blood ne les cible pas.
-- Release GitHub `v1.0.0` : `burning-logs-windows-amd64.exe`, `burning-logs-linux-x64`, `burning-logs-linux-arm64`.
+- Release GitHub **v1.1.0** (nouvelle, la v1.0.0 est supprimée) : `burning-logs-windows-amd64.exe`, `burning-logs-linux-x64`, `burning-logs-linux-arm64`. Son Linux validé dans WSL avec `paplay` (WSLg `PULSE_SERVER=unix:/mnt/wslg/PulseServer`) : le binaire lance `paplay /tmp/cheminee-carols.wav` en boucle et l'arrête proprement ; sans paplay/pw-play/aplay/ffplay dans WSL, fallback PowerShell SoundPlayer (si interop activé) ; sinon installer `pulseaudio-utils`.
 
 ## Bilingue FR / EN (2026-12-26)
 

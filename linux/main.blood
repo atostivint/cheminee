@@ -1678,26 +1678,38 @@ fn print_summary(sim: Sim) needs { std.sys.Stdio } {
     let _ = sim
 }
 
-fn audio_prepare_linux(cfg: Config) -> bool needs { std.sys.Fs, std.mem.Arena } {
+fn is_wsl() -> bool needs { std.sys.Env } {
+    let d = std.sys.Env.var("WSL_DISTRO_NAME") ?? ""
+    d.len() > 0u64
+}
+
+fn audio_prepare_linux(cfg: Config) -> bool needs { std.sys.Fs, std.mem.Arena, std.sys.Env } {
     if cfg.no_music { return false }
     let songs = load_playlist(cfg)
     if songs.len() == 0u64 { return false }
     let wav = build_playlist_wav(songs)
-    try { std.sys.Fs.write("/tmp/cheminee-carols.wav", wav)?; true } catch { std.sys.IoError { .. } => false }
+    // Sous WSL, on écrit le WAV dans C:\Users\Public pour que le lecteur Windows
+    // (PowerShell / SoundPlayer) puisse le lire : le son sort par la carte du PC.
+    let path = if is_wsl() { "/mnt/c/Users/Public/cheminee-carols.wav" } else { "/tmp/cheminee-carols.wav" }
+    try { std.sys.Fs.write(path, wav)?; true } catch { std.sys.IoError { .. } => false }
 }
 
-fn audio_start_linux() needs { Posix, std.mem.Arena } {
-    // Boucle de lecture en arrière-plan avec le premier lecteur disponible.
-    // pw-play (PipeWire), paplay (PulseAudio), aplay (ALSA), ffplay (SDL/ffmpeg).
-    let cmd = "touch /tmp/cheminee-audio.on; ( while [ -f /tmp/cheminee-audio.on ]; do if command -v pw-play >/dev/null 2>&1; then pw-play /tmp/cheminee-carols.wav; elif command -v paplay >/dev/null 2>&1; then paplay /tmp/cheminee-carols.wav; elif command -v aplay >/dev/null 2>&1; then aplay -q /tmp/cheminee-carols.wav; elif command -v ffplay >/dev/null 2>&1; then ffplay -nodisp -autoexit -loglevel quiet /tmp/cheminee-carols.wav; else break; fi; done ) >/dev/null 2>&1 &"
+fn audio_start_linux() needs { Posix, std.mem.Arena, std.sys.Env } {
+    if is_wsl() {
+        let cmd = "touch /mnt/c/Users/Public/cheminee-audio.on; ( while [ -f /mnt/c/Users/Public/cheminee-audio.on ]; do powershell.exe -NoProfile -WindowStyle Hidden -Command \"(New-Object Media.SoundPlayer 'C:/Users/Public/cheminee-carols.wav').PlayLooping(); Start-Sleep -Seconds 3600\" >>/tmp/cheminee-audio.log 2>&1; done ) >>/tmp/cheminee-audio.log 2>&1 &"
+        shell(cmd)
+        return
+    }
+    // Linux natif : boucle avec le premier lecteur disponible.
+    let cmd = "touch /tmp/cheminee-audio.on; ( while [ -f /tmp/cheminee-audio.on ]; do if command -v pw-play >/dev/null 2>&1; then pw-play /tmp/cheminee-carols.wav; elif command -v paplay >/dev/null 2>&1; then paplay /tmp/cheminee-carols.wav; elif command -v aplay >/dev/null 2>&1; then aplay -q /tmp/cheminee-carols.wav; elif command -v ffplay >/dev/null 2>&1; then ffplay -nodisp -autoexit -loglevel quiet /tmp/cheminee-carols.wav; else break; fi; done ) >>/tmp/cheminee-audio.log 2>&1 &"
     shell(cmd)
 }
 
-fn audio_stop_linux() needs { Posix, std.mem.Arena } {
-    shell("rm -f /tmp/cheminee-audio.on; pkill -f '/tmp/cheminee-carols.wav' >/dev/null 2>&1")
+fn audio_stop_linux() needs { Posix, std.mem.Arena, std.sys.Env } {
+    shell("rm -f /tmp/cheminee-audio.on /mnt/c/Users/Public/cheminee-audio.on; pkill -f 'cheminee-carols.wav' >/dev/null 2>&1; pkill -f 'cheminee-audio.on' >/dev/null 2>&1")
 }
 
-fn run_live(cfg: Config, cols0: u64, rows0: u64) -> u8 needs { std.sys.Stdio, std.sys.Clock, Posix, std.sys.Fs, std.mem.Arena } {
+fn run_live(cfg: Config, cols0: u64, rows0: u64) -> u8 needs { std.sys.Stdio, std.sys.Clock, Posix, std.sys.Fs, std.mem.Arena, std.sys.Env } {
     shell("stty raw -echo 2>/dev/null")
     let _ = Posix.fcntl(0i32, 3i32, 0i32)
     let fl = Posix.fcntl(0i32, 3i32, 0i32)
