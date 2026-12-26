@@ -1678,6 +1678,25 @@ fn print_summary(sim: Sim) needs { std.sys.Stdio } {
     let _ = sim
 }
 
+fn audio_prepare_linux(cfg: Config) -> bool needs { std.sys.Fs, std.mem.Arena } {
+    if cfg.no_music { return false }
+    let songs = load_playlist(cfg)
+    if songs.len() == 0u64 { return false }
+    let wav = build_playlist_wav(songs)
+    try { std.sys.Fs.write("/tmp/cheminee-carols.wav", wav)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+fn audio_start_linux() needs { Posix, std.mem.Arena } {
+    // Boucle de lecture en arrière-plan avec le premier lecteur disponible.
+    // pw-play (PipeWire), paplay (PulseAudio), aplay (ALSA), ffplay (SDL/ffmpeg).
+    let cmd = "touch /tmp/cheminee-audio.on; ( while [ -f /tmp/cheminee-audio.on ]; do if command -v pw-play >/dev/null 2>&1; then pw-play /tmp/cheminee-carols.wav; elif command -v paplay >/dev/null 2>&1; then paplay /tmp/cheminee-carols.wav; elif command -v aplay >/dev/null 2>&1; then aplay -q /tmp/cheminee-carols.wav; elif command -v ffplay >/dev/null 2>&1; then ffplay -nodisp -autoexit -loglevel quiet /tmp/cheminee-carols.wav; else break; fi; done ) >/dev/null 2>&1 &"
+    shell(cmd)
+}
+
+fn audio_stop_linux() needs { Posix, std.mem.Arena } {
+    shell("rm -f /tmp/cheminee-audio.on; pkill -f '/tmp/cheminee-carols.wav' >/dev/null 2>&1")
+}
+
 fn run_live(cfg: Config, cols0: u64, rows0: u64) -> u8 needs { std.sys.Stdio, std.sys.Clock, Posix, std.sys.Fs, std.mem.Arena } {
     shell("stty raw -echo 2>/dev/null")
     let _ = Posix.fcntl(0i32, 3i32, 0i32)
@@ -1686,6 +1705,12 @@ fn run_live(cfg: Config, cols0: u64, rows0: u64) -> u8 needs { std.sys.Stdio, st
     let _ = write_text("\x1b[?1049h\x1b[?25l\x1b[2J\x1b[H\x1b[0m")
     let sim = Sim.new(cols0, rows0, cfg.seed)
     sim.prewarm(cfg.warm)
+    let audio_ready = audio_prepare_linux(cfg)
+    let audio_playing = false
+    if audio_ready {
+        audio_start_linux()
+        audio_playing = true
+    }
     let frame_ns: u64 = 33_333_333u64
     let last_ns = std.sys.Clock.now()
     let frames_done: u64 = 0u64
@@ -1700,6 +1725,15 @@ fn run_live(cfg: Config, cols0: u64, rows0: u64) -> u8 needs { std.sys.Stdio, st
         } else if key == 109u32 || key == 77u32 {
             sim.flash_key = 2u8
             sim.flash_left = 0.8
+            if audio_ready {
+                if audio_playing {
+                    audio_stop_linux()
+                    audio_playing = false
+                } else {
+                    audio_start_linux()
+                    audio_playing = true
+                }
+            }
         } else if key == 112u32 || key == 80u32 || key == 32u32 {
             sim.paused = !sim.paused
             sim.flash_key = 3u8
@@ -1741,6 +1775,9 @@ fn run_live(cfg: Config, cols0: u64, rows0: u64) -> u8 needs { std.sys.Stdio, st
                 std.sys.Clock.sleep(std.time.millis(rem_ms))
             }
         }
+    }
+    if audio_playing {
+        audio_stop_linux()
     }
     let _ = write_text("\x1b[0m\x1b[?25h\x1b[?1049l")
     shell("stty sane 2>/dev/null")

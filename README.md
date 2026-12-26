@@ -39,7 +39,7 @@ Mêmes commandes, en cliquable dans le bandeau : `[f]` remettre des logs dans le
 ## Exécutables (Blood)
 
 - **Windows** : `cheminee.exe` (ou `jouer.cmd`) — terminal Blood natif (console Windows + son).
-- **Linux x86_64** : `burning-logs-linux-x64` — portage POSIX Blood pur (terminal ANSI 24 bits, logs, feu, MIDI ; pas encore de son).
+- **Linux x86_64** : `burning-logs-linux-x64` — portage POSIX Blood pur (terminal ANSI 24 bits, logs, feu, MIDI + son via `pw-play`/`paplay`/`aplay`/`ffplay`).
 - **Linux ARM64** : `burning-logs-linux-arm64` — même portage compilé sur le serveur Oracle ARM64.
 - **macOS / BSD** : non fournis pour l'instant.
 
